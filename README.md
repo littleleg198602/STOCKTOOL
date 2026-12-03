@@ -613,3 +613,25 @@ Automatické obnovování z Windows je implementováno prostřednictvím těchto
 **Diagnostika:** %LOCALAPPDATA%\StockTool\EquitySync\equity-sync.log, po 2 MB se starý log rotuje. Obsahuje výsledky přenosů a chyby spojení; nesmí obsahovat API klíč.
 
 **Důležité:** Synchronizátor běží pouze při zapnutém PC s přihlášeným Windows uživatelem a dostupným MT5, nikoli jako nepřetržitý cloud. Pokud chybí knihovny nebo DPAPI klíč, spusť nejprve původní StockTool-MT5-MULTI-TF.bat. Automatický GitHub FTP deploy zůstává deaktivovaný; neobnovuje se touto změnou.
+
+---
+
+## Data Manager v0.5 – Aktualizovat data z MT5 jedním kliknutím
+
+**Na webu po Deploy v3:** https://www.stocktool.eu/test/data-manager/
+
+Nad seznamem akcií je viditelné tlačítko **„Aktualizovat data z MT5“**, nikoli jen obnovení grafu. Přihlášený prohlížeč přes zabezpečenou session zavolá POST data-manager/api/sync-control.php a založí jeden požadavek. FORPSI nikdy nespouští vzdálené příkazy ani se nepřipojuje přímo k MetaTraderu: do neveřejného stocktool-private/equity-sync-control.json uloží jen opaque job ID a stav.
+
+**Windows PC agent:** aktualizovaný scripts/stocktool_mt5_auto_agent.ps1 kontroluje požadavky každých přibližně 20 sekund přes nové Python --remote-control poll, vyžádaný synchronizační cyklus spustí pouze pevně určeným příkazem pro **akcie H1,H4,D1,W1** a přes --job-id posílá průběh i stav dokončení. API klíč zůstává chráněný Windows DPAPI a přenáší se pouze jako X-StockTool-Key serveru. Požadavky se neduplikují; dávka má zámek, serverový timeout a odmítnutí cross-site požadavků.
+
+**Provoz:**
+1. Při prvním použití jednorázově spusť scripts/StockTool-MT5-AKCIE-INSTALOVAT.bat na svém Windows PC pod stejným účtem, který už má uložený šifrovaný StockTool API klíč.
+2. Pokud máš dva MT5, vyber explicitně **akciový MT5 terminal64.exe**, nikoli indexový/forexový terminál. Zavři staré samostatné okno synchronizace, aby nesoutěžily o MT5 data.
+3. Nech akciový MT5 a přihlášený Windows účet aktivní.
+4. Spusť Deploy-StockTool.bat v3 pro nahrání aktualizovaného webu a API na FORPSI (automatický FTP deploy zůstává vypnutý).
+5. V prohlížeči otevři Data Manager (Ctrl+F5), ověř viditelný stav PC synchronizátoru a klikni **Aktualizovat data z MT5**. Sleduj „čeká / probíhá / dokončeno / chyba“ i nový čas posledního zápisu. Tlačítko pouze zařadí aktualizaci do fronty: úspěšné přijetí **není** úspěšné stažení svíček.
+6. Pokud se požadavek neprovede, zkontroluj log %LOCALAPPDATA%\\StockTool\\EquitySync\\equity-sync.log. Pokud je PC vypnuté, nemůže aktualizaci provést žádné webové tlačítko. Bez běžícího agenta požadavek po dvou hodinách vyprší.
+
+**Důležité:** aktualizace MT5 není to samé jako „↻ Obnovit“ nad grafem – to jen znovu načte již uložená data z FORPSI. Ruční aktualizace z MT5 stáhne nové dokončené svíčky přímo od brokera prostřednictvím běžícího Windows agenta.
+
+Technické změny: site/data-manager/api/sync-control.php, site/data-manager/index.html, app.js, styles.css, scripts/stocktool_mt5_sync.py, scripts/stocktool_mt5_auto_agent.ps1. Žádné samostatné zařízení se nevypíná, obchodní příkazy z webu neexistují.
