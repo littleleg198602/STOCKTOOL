@@ -594,3 +594,22 @@ Dokumentace zdrojů:
 - https://showmytrades.com/docs/api/economic-calendar
 - https://traderwaves.com/business/widgets/economic-calendar
 - https://mymemory.translated.net/doc/usagelimits.php
+
+---
+
+## Equity MT5 AutoSync v0.4 – spolehlivější aktualizace akcií
+
+Data Manager ve webu může zobrazovat „Přihlášeno“ i tehdy, když lokální synchronizátor už neběží. Webové přihlášení znamená pouze ověřený přístup k API, nikoliv živé spojení s MT5. Data Manager v0.4 proto zvýrazňuje upozornění, pokud se posledních **96 hodin** nezapsala nová data do žádného akciového datasetu.
+
+Automatické obnovování z Windows je implementováno prostřednictvím těchto souborů:
+
+- **scripts/StockTool-MT5-AKCIE-INSTALOVAT.bat:** jednorázové spuštění instalace pod Windows uživatelem.
+- **scripts/stocktool_mt5_auto_install.ps1:** registrovaná úloha „StockTool Equity MT5 AutoSync“ v Plánovači úloh při přihlášení k Windows.
+- **scripts/stocktool_mt5_auto_agent.ps1:** jediné běžící spojení (mutex), automatické stahování aktuálního Python konektoru z GitHubu, přenos H1/H4/D1/W1 až 700 akcií, opakování za 15 minut po úspěchu a za 5 minut po chybě; nic neobchoduje.
+- **scripts/StockTool-MT5-AKCIE-ZASTAVIT.bat:** odstraní automatickou úlohu, ale nepoškodí data ani šifrovaný klíč.
+
+**Postup:** Ukonči staré ručně spuštěné okno synchronizace Ctrl+C, otevři přihlášený akciový MT5 a spusť instalaci. Pokud máš dva MT5, jednorázově zvol cestu k souboru terminal64.exe **akciového** brokera, nikoli Market Data brokera. Instalace použije existující šifrovaný klíč v souboru %USERPROFILE%\.stocktool\api_key.dpapi, bez dalšího zadávání hesla. Potvrzené timestampy se zachovají v dosavadním souboru mt5_bulk_state.json.
+
+**Diagnostika:** %LOCALAPPDATA%\StockTool\EquitySync\equity-sync.log, po 2 MB se starý log rotuje. Obsahuje výsledky přenosů a chyby spojení; nesmí obsahovat API klíč.
+
+**Důležité:** Synchronizátor běží pouze při zapnutém PC s přihlášeným Windows uživatelem a dostupným MT5, nikoli jako nepřetržitý cloud. Pokud chybí knihovny nebo DPAPI klíč, spusť nejprve původní StockTool-MT5-MULTI-TF.bat. Automatický GitHub FTP deploy zůstává deaktivovaný; neobnovuje se touto změnou.
