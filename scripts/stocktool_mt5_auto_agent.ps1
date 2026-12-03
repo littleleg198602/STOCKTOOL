@@ -56,7 +56,7 @@ function Invoke-EquitySync([string]$jobId="") {
     $argsPy=@('-3',$syncPath,'--once','--universe','stocks','--max-symbols','700',
       '--timeframes','H1,H4,D1,W1','--initial-bars','300','--delay','0.3')
     if(Test-Path -LiteralPath $terminalPathFile){
-        $path=((Get-Content -LiteralPath $terminalPathFile -TotalCount 1) -as [string]).Trim().Trim('"')
+        $path=((Get-Content -LiteralPath $terminalPathFile -TotalCount 1) -as [string]).Trim([char]0xFEFF).Trim().Trim('"')
         if(-not $path -or -not (Test-Path -LiteralPath $path) -or
            [IO.Path]::GetFileName($path).ToLowerInvariant() -ne 'terminal64.exe'){
             Write-AgentLog 'CHYBNÁ CESTA k akciovému MT5 v equity_terminal_path.txt.'
