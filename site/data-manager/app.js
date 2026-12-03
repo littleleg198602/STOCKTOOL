@@ -75,6 +75,25 @@
     $("summary-datasets").textContent = num(catalog.length);
     $("summary-bars").textContent = num(count);
     $("summary-updated").textContent = lastUpdate ? stamp(lastUpdate * 1000) : "—";
+    const health = $("sync-health");
+    if (!lastUpdate || !symbols.size) {
+      health.hidden = true;
+      return;
+    }
+    const ageHours = Math.max(0, (Date.now() / 1000 - lastUpdate) / 3600);
+    // Greater than 96 hours avoids most ordinary weekends / short market closures.
+    const stale = ageHours >= 96;
+    health.hidden = !stale;
+    if (stale) {
+      const days = Math.floor(ageHours / 24);
+      $("sync-health-heading").textContent =
+        "Pozor: nové svíčky nepřišly již " + days + " dní";
+      $("sync-health-detail").textContent =
+        "Poslední zápis " + stamp(lastUpdate * 1000) +
+        ". Webové přihlášení funguje, ale nezaručuje běžící MT5 sync. " +
+        "Na Windows PC spusť synchronizátor pro akcie nebo nastav automatické spouštění; " +
+        "MT5 a Windows účet musí zůstat aktivní.";
+    }
   }
 
   function renderCatalog() {
