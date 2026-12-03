@@ -6,7 +6,7 @@
 <meta name="description" content="StockTool Data Manager – automatická hromadná synchronizace akcií z MetaTraderu 5.">
 <title>Data Manager – MT5 Live | StockTool</title>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./styles.css?v=sync1"><script src="./app.js?v=sync1" defer></script>
+<link rel="stylesheet" href="./styles.css?v=sync5"><script src="./app.js?v=sync5" defer></script>
 </head>
 <body>
 <a href="#main" class="skip-link">Přejít na aplikaci</a>
@@ -15,7 +15,7 @@
     <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="m5 21 8-8 6 5 8-10M21 8h6v6" stroke="currentColor" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
     <span>STOCK<span>TOOL</span><small>.EU</small></span>
   </a>
-  <div class="topbar-right"><span class="topbar-title">/ DATA MANAGER</span><span class="version-tag">MT5 BRIDGE · V0.4</span><a class="back-link dm-buy-link" href="../buy-scanner/">BUY Scanner ↗</a><a class="back-link dm-short-link" href="../short-scanner/">SHORT Scanner ↘</a><a class="back-link dm-pressure-link" href="../market-pressure/">Market Pressure ↗</a><a class="back-link dm-backtest-link" href="../backtesting/">Backtesting ↗</a><a class="back-link dm-market-link" href="../market-data/">Market Data ↗</a><a class="back-link" href="../">← Platforma</a></div>
+  <div class="topbar-right"><span class="topbar-title">/ DATA MANAGER</span><span class="version-tag">MT5 BRIDGE · V0.5</span><a class="back-link dm-buy-link" href="../buy-scanner/">BUY Scanner ↗</a><a class="back-link dm-short-link" href="../short-scanner/">SHORT Scanner ↘</a><a class="back-link dm-pressure-link" href="../market-pressure/">Market Pressure ↗</a><a class="back-link dm-backtest-link" href="../backtesting/">Backtesting ↗</a><a class="back-link dm-market-link" href="../market-data/">Market Data ↗</a><a class="back-link" href="../">← Platforma</a></div>
 </div></header>
 <main class="container" id="main">
   <div class="page-heading">
@@ -30,6 +30,17 @@
     <div class="coverage-stat"><span>Datasety</span><strong id="summary-datasets">—</strong></div>
     <div class="coverage-stat"><span>Uložené svíčky</span><strong id="summary-bars">—</strong></div>
     <div class="coverage-stat coverage-update"><span>Poslední aktualizace</span><strong id="summary-updated">—</strong></div>
+  </section>
+  <section class="manual-mt5-sync" aria-label="Ruční aktualizace z MetaTraderu 5">
+    <div class="manual-mt5-sync-copy">
+      <strong>Aktualizace z MT5</strong>
+      <p id="mt5-update-status" role="status" aria-live="polite">Kontroluji spojení s akciovým synchronizátorem na PC…</p>
+      <small id="mt5-worker-status">Zjišťuji dostupnost synchronizátoru</small>
+    </div>
+    <div class="manual-mt5-sync-actions">
+      <button id="mt5-update-button" class="btn btn-primary" type="button" disabled>↻ Aktualizovat data z MT5</button>
+      <a class="manual-mt5-help" href="https://github.com/littleleg198602/STOCKTOOL/blob/main/scripts/StockTool-MT5-AKCIE-INSTALOVAT.bat" target="_blank" rel="noopener noreferrer">Nastavit PC synchronizátor ↗</a>
+    </div>
   </section>
   <section id="sync-health" class="sync-health" aria-live="polite" hidden>
     <div><strong id="sync-health-heading">Kontrola aktualizace MT5</strong>
