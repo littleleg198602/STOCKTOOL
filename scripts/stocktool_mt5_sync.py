@@ -56,6 +56,7 @@ def https_context():
 
 
 API_URL = "https://www.stocktool.eu/test/data-manager/api/ingest.php"
+CONTROL_URL = "https://www.stocktool.eu/test/data-manager/api/sync-control.php"
 PRIVATE_FOLDER = Path.home() / ".stocktool"
 SECRET_PATH = PRIVATE_FOLDER / "api_key.dpapi"
 STATE_PATH = PRIVATE_FOLDER / "mt5_bulk_state.json"
@@ -162,6 +163,45 @@ def get_api_key(reset: bool = False) -> str:
     return key
 
 
+def remote_control(action: str, api_key: str, job_id: str = "",
+                   *, success: bool = False, message: str = "",
+                   progress: int = 0, total: int = 0) -> dict:
+    """Bounded, authenticated HTTPS command channel; no server-side MT5 execution.
+
+    The Windows connector alone claims pending jobs from the private server
+    queue. A successful response here does NOT mean candles have arrived.
+    """
+    if action not in ("poll", "heartbeat", "finish"):
+        raise ValueError("Unsupported remote operation.")
+    if job_id and not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise ValueError("Invalid job identifier.")
+    url = CONTROL_URL + ("?worker=poll" if action == "poll" else "")
+    payload = None
+    headers = {"Accept": "application/json",
+               "User-Agent": "StockToolMT5Bulk/1.2",
+               "X-StockTool-Key": api_key}
+    if action != "poll":
+        data = {"action": action, "id": job_id}
+        if action == "finish":
+            data.update({"success": success, "message": message[:180]})
+        if action == "heartbeat":
+            data.update({"progress": progress, "total": total})
+        payload = json.dumps(data).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    request = Request(url, data=payload, headers=headers,
+                      method="GET" if action == "poll" else "POST")
+    try:
+        with urlopen(request, timeout=15, context=https_context()) as response:
+            if not response.geturl().startswith("https://"):
+                raise ConnectionError("Server returned insecure redirect.")
+            data = json.loads(response.read(24000).decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError) as exc:
+        raise ConnectionError("MT5 control API not reachable: " + error_detail(exc)) from exc
+    if not isinstance(data, dict) or not data.get("ok"):
+        raise ConnectionError("MT5 control API returned an unsuccessful response.")
+    return data
+
+
 def load_state() -> dict:
     if not STATE_PATH.is_file():
         return {}
@@ -187,6 +227,8 @@ def arguments() -> argparse.Namespace:
     mode.add_argument("--discover", action="store_true", help="Vypíše vybrané instrumenty brokera, bez odesílání.")
     mode.add_argument("--once", action="store_true", help="Provede jednu synchronizaci a skončí.")
     mode.add_argument("--loop", action="store_true", help="Pravidelně synchronizuje, dokud běží počítač a MT5.")
+    mode.add_argument("--remote-control", choices=["poll","heartbeat","finish"], default="",
+                      help="Control channel for the authenticated PC agent (does not initialize MT5).")
     p.add_argument("--universe", choices=["stocks", "markets", "marketwatch", "file"], default="stocks",
                    help="stocks: pouze akcie; markets: indexy/forex/kovy podle cesty brokera; marketwatch: viditelné symboly; file: vlastní TXT seznam")
     p.add_argument("--symbols-file", type=Path, default=None, help="TXT se symboly po řádcích (jen pro --universe file).")
@@ -200,6 +242,9 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--delay", type=float, default=0.3, help="Minimální prodleva mezi HTTPS požadavky v sekundách.")
     p.add_argument("--reset-key", action="store_true", help="Při dalším připojení zadat nový API klíč.")
     p.add_argument("--terminal-path", type=str, default=None, help="Volitelná cesta k terminal64.exe.")
+    p.add_argument("--job-id", default="", type=str, help="Opaque server job identifier for status/progress.")
+    p.add_argument("--job-success", action="store_true", help="Report successful job completion.")
+    p.add_argument("--job-message", default="", type=str, help="Brief outcome text for the Data Manager.")
     return p.parse_args()
 
 
@@ -425,6 +470,12 @@ def run_cycle(mt5, cfg: argparse.Namespace, key: str, state: dict,
             except Exception as error:
                 stats["failed"] += 1
                 log(f"[{done}/{total_tasks}] {symbol} {tf_name}: CHYBA {error}")
+            if cfg.job_id and (done % 50 == 0 or done == total_tasks):
+                try:
+                    remote_control("heartbeat", key, cfg.job_id,
+                                   progress=done, total=total_tasks)
+                except (ConnectionError, OSError) as exc:
+                    log(f"Stav synchronizace se nepodařilo nahlásit: {exc}")
             if done % 50 == 0 or done == total_tasks:
                 log(f"Průběh {done}/{total_tasks} | přenosy {stats['ok']} | "
                     f"beze změny {stats['unchanged']} | problémy {stats['failed']} | "
@@ -453,6 +504,18 @@ def main() -> int:
     if cfg.delay < 0.1 or not 1 <= cfg.interval_minutes <= 1440:
         print("Chyba: --delay nejméně 0.1 s; --interval-minutes 1..1440.", file=sys.stderr)
         return 2
+    if cfg.remote_control:
+        try:
+            response = remote_control(
+                cfg.remote_control, get_api_key(cfg.reset_key),
+                cfg.job_id, success=cfg.job_success, message=cfg.job_message
+            )
+            # One concise JSON line: safe to parse from PowerShell.
+            print(json.dumps(response, ensure_ascii=False))
+            return 0
+        except Exception as error:
+            log(f"Chyba řízení synchronizace: {error}")
+            return 8
     if cfg.check_api:
         try:
             log("Kontroluji HTTPS spojeni na StockTool; bez MT5 a bez odesilani svíček.")
