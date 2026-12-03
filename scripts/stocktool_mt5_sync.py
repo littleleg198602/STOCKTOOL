@@ -245,6 +245,8 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--job-id", default="", type=str, help="Opaque server job identifier for status/progress.")
     p.add_argument("--job-success", action="store_true", help="Report successful job completion.")
     p.add_argument("--job-message", default="", type=str, help="Brief outcome text for the Data Manager.")
+    p.add_argument("--agent-heartbeat", action="store_true",
+                   help="Update live Windows-agent presence while syncing local stock history.")
     return p.parse_args()
 
 
@@ -470,7 +472,7 @@ def run_cycle(mt5, cfg: argparse.Namespace, key: str, state: dict,
             except Exception as error:
                 stats["failed"] += 1
                 log(f"[{done}/{total_tasks}] {symbol} {tf_name}: CHYBA {error}")
-            if cfg.job_id and (done % 50 == 0 or done == total_tasks):
+            if not MARKET_SYNC and (cfg.job_id or cfg.agent_heartbeat) and (done % 50 == 0 or done == total_tasks):
                 try:
                     remote_control("heartbeat", key, cfg.job_id,
                                    progress=done, total=total_tasks)
