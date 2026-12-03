@@ -70,7 +70,7 @@ if(is_array($job)){
         $state['job']=$job;
     }
 }
-$error=null;$http=200;
+$error=null;$http=200;$claimed=false;
 switch($action){
 case 'request':
     $previous=$state['job']??null;
@@ -92,6 +92,7 @@ case 'poll':
     $state['last_seen']=$now;
     $previous=$state['job']??null;
     if(is_array($previous)&&($previous['state']??'')==='queued'){
+        $claimed=true;
         $previous['state']='running';$previous['started_at']=$now;
         $previous['last_progress_at']=$now;
         $previous['message']='MT5 synchronizátor převzal požadavek.';
@@ -143,6 +144,7 @@ $response=[
     'ok'=>true,'status'=>$job['state']??'idle',
     'job'=>$job,'worker_online'=>$now-(int)($state['last_seen']??0)<=120,
     'worker_last_seen'=>(int)($state['last_seen']??0),
+    'claimed'=>$claimed,
     'server_time'=>$now
 ];
 respond($http,$response);
