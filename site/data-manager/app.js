@@ -18,6 +18,9 @@
   let previousSourceTimeframe = "";
   let busy = false;
   let toastTimer;
+  let syncStatusBusy = false;
+  let expectedSyncJob = "";
+  let lastSyncStatus = "";
 
   function flash(text, error = false) {
     const el = $("toast");
@@ -63,7 +66,85 @@
     $("connect-button").disabled = active;
     $("disconnect-button").disabled = !active;
     $("refresh-button").disabled = !active;
+    $("mt5-update-button").disabled = !active;
     $("connection-label").textContent = active ? "Přihlášeno · zapamatované zařízení" : "Zatím nepřihlášeno";
+  }
+
+  function setSyncStatus(text, workerOnline = false, waiting = false) {
+    $("mt5-update-status").textContent = text;
+    $("mt5-worker-status").textContent = workerOnline ?
+      "Akciový synchronizátor na PC je dostupný." :
+      "PC synchronizátor není dostupný. Musí být spuštěný společně s MT5.";
+    $("mt5-update-button").disabled = !signedIn || waiting;
+    $("mt5-update-button").textContent = waiting ?
+      "↻ Aktualizace čeká / probíhá…" : "↻ Aktualizovat data z MT5";
+    $("mt5-worker-status").classList.toggle("worker-online",workerOnline);
+  }
+
+  async function checkSyncStatus() {
+    if (!signedIn || syncStatusBusy) return;
+    syncStatusBusy = true;
+    try {
+      const result = await getJson("sync-control.php");
+      const job = result.job || null;
+      const state = String(result.status || "idle");
+      const online = !!result.worker_online;
+      const pending = state === "queued" || state === "running";
+      let text = online ?
+        "MT5 synchronizátor je připojen. Můžeš vyžádat okamžitou aktualizaci." :
+        "Synchronizátor na PC není aktivní. Pro aktualizaci musí běžet PC s akciovým MT5.";
+      if (state === "queued") text = online ?
+        "Požadavek čeká na převzetí synchronizátorem." :
+        "Požadavek je uložený. Čekám na zapnutí PC synchronizátoru.";
+      if (state === "running") {
+        const done = Number(job?.progress || 0), total = Number(job?.total || 0);
+        text = "MT5 nyní aktualizuje data" +
+          (total > 0 ? " · " + num(done) + " / " + num(total) + " intervalů" : "") + ".";
+      }
+      if (state === "completed") text = "Poslední požadavek dokončen: " +
+        (job?.message || "Kontrola MT5 proběhla.");
+      if (state === "failed" || state === "expired") text = "Aktualizace se nezdařila: " +
+        (job?.message || "Zkontroluj PC synchronizátor.");
+      setSyncStatus(text,online,pending);
+      if (state === "completed" && expectedSyncJob === job?.id && lastSyncStatus !== "completed") {
+        await refreshAll();
+        flash("Kontrola MT5 dokončena. Zobrazuji data potvrzená serverem.");
+      }
+      lastSyncStatus = state;
+    } catch (error) {
+      $("mt5-update-status").textContent = "Stav aktualizace není dostupný: " + error.message;
+      $("mt5-worker-status").textContent = "Ověř přístup k webovému API.";
+      $("mt5-update-button").disabled = !signedIn;
+    } finally { syncStatusBusy = false; }
+  }
+
+  async function requestMT5Update() {
+    if (!signedIn) return flash("Nejprve se přihlas do StockToolu.", true);
+    $("mt5-update-button").disabled = true;
+    $("mt5-update-status").textContent = "Posílám požadavek na akciový MT5 synchronizátor…";
+    try {
+      const response = await fetch(API + "sync-control.php", {
+        method:"POST", credentials:"same-origin", cache:"no-store",
+        headers:{"Accept":"application/json","Content-Type":"application/json"},
+        body:JSON.stringify({action:"request"})
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error === "rate_limited" ?
+          "Další aktualizaci lze vyžádat po krátké pauze." :
+          "Server nepřijal požadavek (HTTP " + response.status + ").");
+      }
+      expectedSyncJob = result.job?.id || "";
+      lastSyncStatus = "queued";
+      setSyncStatus(result.worker_online ?
+        "Požadavek odeslán. Čekám, až ho MT5 převezme." :
+        "Požadavek odeslán. Na PC ale neběží synchronizátor; musí být spuštěn.",
+        !!result.worker_online,true);
+      // The request only queues work; never announce a completed upload here.
+    } catch (error) {
+      setSyncStatus("Aktualizaci nelze spustit: " + error.message,false,false);
+      flash(error.message,true);
+    }
   }
 
   function updateCoverage() {
@@ -183,6 +264,7 @@
       $("access-key").value = "";
       connectedState(true);
       await refreshAll(true);
+      checkSyncStatus().catch(() => {});
       flash("Přihlášeno. Data Manager a BUY Scanner si přístup zapamatují.");
     } catch (error) {
       flash("Přihlášení: " + error.message, true);
@@ -205,6 +287,8 @@
       previousSourceTimeframe = "";
       page = 0;
       connectedState(false);
+      $("mt5-update-status").textContent = "Přihlas se pro ruční aktualizaci.";
+      $("mt5-worker-status").textContent = "Stav synchronizace není přístupný bez přihlášení.";
       renderCatalog();
       setEmpty("Čeká na přihlášení", "Přihlásit se stačí jednou na tomto zařízení.");
       $("api-status").textContent = "Odhlášeno ze StockToolu.";
@@ -465,6 +549,8 @@
     });
     $("disconnect-button").addEventListener("click",disconnect);
     $("refresh-button").addEventListener("click",()=>refreshAll());
+    $("mt5-update-button").addEventListener("click",requestMT5Update);
+    window.setInterval(()=>{if(signedIn&&!document.hidden)checkSyncStatus();},10000);
     $("view-timeframe").addEventListener("change",()=>{page=0;rebuild();});
     $("range").addEventListener("change",()=>{chartBars=aggregated.slice(-Number($("range").value));drawChart();});
     $("prev-page").addEventListener("click",()=>{page=Math.max(0,page-1);renderTable();});
@@ -491,6 +577,7 @@
       if (session.authenticated) {
         connectedState(true);
         await refreshAll(true);
+        checkSyncStatus().catch(() => {});
         $("api-status").textContent = "Přihlášeno automaticky · StockTool si tento prohlížeč pamatuje.";
       } else {
         connectedState(false);
