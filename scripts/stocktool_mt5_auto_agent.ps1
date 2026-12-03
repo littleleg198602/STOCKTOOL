@@ -54,7 +54,7 @@ function Invoke-Control([string]$operation,[string]$jobId="",[bool]$ok=$false,[s
 }
 function Invoke-EquitySync([string]$jobId="") {
     $argsPy=@('-3',$syncPath,'--once','--universe','stocks','--max-symbols','700',
-      '--timeframes','H1,H4,D1,W1','--initial-bars','300','--delay','0.3')
+      '--timeframes','H1,H4,D1,W1','--initial-bars','300','--delay','0.3','--agent-heartbeat')
     if(Test-Path -LiteralPath $terminalPathFile){
         $path=((Get-Content -LiteralPath $terminalPathFile -TotalCount 1) -as [string]).Trim([char]0xFEFF).Trim().Trim('"')
         if(-not $path -or -not (Test-Path -LiteralPath $path) -or
