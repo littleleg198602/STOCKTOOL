@@ -13,6 +13,12 @@ if(!in_array($method,['GET','POST'],true)){
     respond(405,['ok'=>false,'error'=>'method_not_allowed']);
 }
 $cfg=setup(true);
+// The experimental MQL5-only protocol was retired. A leftover EA from that
+// version must not claim a browser job which only the Windows Python agent can
+// complete. The Python bridge does not send client=mt5.
+if (($_GET['client'] ?? '') === 'mt5' || ($_GET['format'] ?? '') === 'mt5') {
+    respond(410, ['ok'=>false,'error'=>'native_mt5_bridge_retired_use_python_agent']);
+}
 $key=(string)($_SERVER['HTTP_X_STOCKTOOL_KEY']??'');
 $worker=($key!==''&&hash_equals(private_key(),$key));
 $data=null;
