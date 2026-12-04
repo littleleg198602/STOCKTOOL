@@ -160,7 +160,12 @@ void DatasetStep() {
       Advance(true); return;
    }
    ENUM_TIMEFRAMES period=g_plan[g_position].period;
-   datetime lastClosed=iTime(symbol,period,1);
+   // Match the existing Python bridge: at a weekend/market closure, bar zero
+   // can already be completed even though no next tick has opened a new bar.
+   datetime latestOpen=iTime(symbol,period,0);
+   if(latestOpen==0) {RetryDataset("MT5 history unavailable");return;}
+   int newestPosition=((long)latestOpen+PeriodSeconds(period)<=(long)TimeGMT()-5)?0:1;
+   datetime lastClosed=iTime(symbol,period,newestPosition);
    if(lastClosed==0) {RetryDataset("MT5 history unavailable");return;}
    datetime stored=g_plan[g_position].last;
    if(stored>lastClosed) {
@@ -171,7 +176,7 @@ void DatasetStep() {
    if(ArraySize(g_rates)==0) {
       int copied;
       ArraySetAsSeries(g_rates,false);
-      if(stored==0) copied=CopyRates(symbol,period,1,InpInitialBars,g_rates);
+      if(stored==0) copied=CopyRates(symbol,period,newestPosition,InpInitialBars,g_rates);
       else copied=CopyRates(symbol,period,stored,lastClosed,g_rates);
       if(copied<1 || !SeriesInfoInteger(symbol,period,SERIES_SYNCHRONIZED)) {
          ArrayResize(g_rates,0);RetryDataset("history download incomplete");return;
