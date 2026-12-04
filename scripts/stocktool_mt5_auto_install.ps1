@@ -51,6 +51,14 @@ if ($entered.Trim()) {
     Write-Host 'Použiji výchozí aktuálně dostupný MT5 terminál.'
 }
 
+# Upgrade an existing task explicitly: its old PowerShell process otherwise
+# keeps polling with the previous logic even after the file is replaced.
+$oldTask=Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+if($null -ne $oldTask -and $oldTask.State -eq 'Running'){
+    Write-Host 'Zastavuji původní synchronizátor kvůli instalaci nové verze.' -ForegroundColor Yellow
+    Stop-ScheduledTask -TaskName $taskName -ErrorAction Stop
+    Start-Sleep -Seconds 3
+}
 Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $agent -TimeoutSec 20
 if ((Get-Item -LiteralPath $agent).Length -lt 1000) {
     throw 'Stažený agent je neúplný; úloha nebyla vytvořena.'
