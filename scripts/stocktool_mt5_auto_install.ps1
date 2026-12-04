@@ -8,7 +8,7 @@ $private = Join-Path $env:USERPROFILE '.stocktool'
 $agent = Join-Path $work 'stocktool_mt5_auto_agent.ps1'
 $secret = Join-Path $private 'api_key.dpapi'
 $terminalConfig = Join-Path $private 'equity_terminal_path.txt'
-$uri = 'https://raw.githubusercontent.com/littleleg198602/STOCKTOOL/main/scripts/stocktool_mt5_auto_agent.ps1'
+$uri = 'https://raw.githubusercontent.com/littleleg198602/STOCKTOOL/main/scripts/stocktool_mt5_auto_agent.ps1?version=equity-v06'
 
 Write-Host ''
 Write-Host 'STOCKTOOL / AUTOMATICKÁ SYNCHRONIZACE AKCIÍ' -ForegroundColor Cyan
