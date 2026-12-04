@@ -8,7 +8,7 @@
   <title>Backtesting Engine | StockTool.eu</title>
   <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
   <link rel="stylesheet" href="./styles.css?v=bt1">
-  <script defer src="./app.js?v=bt1"></script>
+  <script defer src="./app.js?v=panic-pair-1"></script>
 </head>
 <body>
   <a class="skip-link" href="#backtest">Přejít na Backtesting Engine</a>
@@ -127,6 +127,17 @@
         </table>
       </div>
       <p id="summary-note" class="summary-note">* Max DD je z uměle sestavené křivky podle data uzavření. Nezahrnuje otevřené pozice ani skutečný kapitál.</p>
+    </section>
+
+    <section id="panic-comparison" class="panel results-panel" hidden>
+      <h2>PANIC · nákup a short po výprodeji</h2>
+      <p>Oba směry používají stejné uzavřené obchody Market Pressure – pokračování, stejné termíny a zadané náklady.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Horizont</th><th>Páry obchodů</th><th>Vstupní dny</th><th>Průměr SHORT netto</th><th>Průměr LONG netto</th><th>Medián LONG netto</th></tr></thead>
+          <tbody id="panic-body"></tbody>
+        </table>
+      </div>
     </section>
 
     <section class="workspace">
