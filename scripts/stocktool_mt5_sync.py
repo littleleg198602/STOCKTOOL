@@ -171,7 +171,7 @@ def remote_control(action: str, api_key: str, job_id: str = "",
     The Windows connector alone claims pending jobs from the private server
     queue. A successful response here does NOT mean candles have arrived.
     """
-    if action not in ("poll", "heartbeat", "finish"):
+    if action not in ("poll", "heartbeat", "finish", "cycle-start", "cycle-heartbeat", "cycle-finish"):
         raise ValueError("Unsupported remote operation.")
     if job_id and not re.fullmatch(r"[a-f0-9]{32}", job_id):
         raise ValueError("Invalid job identifier.")
@@ -182,9 +182,9 @@ def remote_control(action: str, api_key: str, job_id: str = "",
                "X-StockTool-Key": api_key}
     if action != "poll":
         data = {"action": action, "id": job_id}
-        if action == "finish":
+        if action in ("finish", "cycle-finish"):
             data.update({"success": success, "message": message[:180]})
-        if action == "heartbeat":
+        if action in ("heartbeat", "cycle-heartbeat"):
             data.update({"progress": progress, "total": total})
         payload = json.dumps(data).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -227,7 +227,7 @@ def arguments() -> argparse.Namespace:
     mode.add_argument("--discover", action="store_true", help="Vypíše vybrané instrumenty brokera, bez odesílání.")
     mode.add_argument("--once", action="store_true", help="Provede jednu synchronizaci a skončí.")
     mode.add_argument("--loop", action="store_true", help="Pravidelně synchronizuje, dokud běží počítač a MT5.")
-    mode.add_argument("--remote-control", choices=["poll","heartbeat","finish"], default="",
+    mode.add_argument("--remote-control", choices=["poll","heartbeat","finish","cycle-start","cycle-heartbeat","cycle-finish"], default="",
                       help="Control channel for the authenticated PC agent (does not initialize MT5).")
     p.add_argument("--universe", choices=["stocks", "markets", "marketwatch", "file"], default="stocks",
                    help="stocks: pouze akcie; markets: indexy/forex/kovy podle cesty brokera; marketwatch: viditelné symboly; file: vlastní TXT seznam")
@@ -450,6 +450,18 @@ def run_cycle(mt5, cfg: argparse.Namespace, key: str, state: dict,
     started = time.monotonic()
     total_tasks = len(symbols) * len(timeframes)
     done = 0
+    cycle_id = ""
+    if not MARKET_SYNC and cfg.agent_heartbeat and not cfg.job_id:
+        # The routine run advertises its existence BEFORE processing candle
+        # tasks. A manual browser request can join it without another pass.
+        try:
+            response = remote_control("cycle-start", key)
+            candidate = response.get("cycle", {}).get("id", "")
+            if isinstance(candidate, str) and re.fullmatch(r"[a-f0-9]{32}", candidate):
+                cycle_id = candidate
+                log("Pravidelný MT5 cyklus viditelný na webu; ruční tlačítko se k němu připojí.")
+        except (ConnectionError, OSError, ValueError) as error:
+            log(f"Web zatím nevidí průběh pravidelného cyklu: {error}")
     for symbol in symbols:
         for tf_name in timeframes:
             done += 1
@@ -474,8 +486,15 @@ def run_cycle(mt5, cfg: argparse.Namespace, key: str, state: dict,
                 log(f"[{done}/{total_tasks}] {symbol} {tf_name}: CHYBA {error}")
             if not MARKET_SYNC and (cfg.job_id or cfg.agent_heartbeat) and (done % 50 == 0 or done == total_tasks):
                 try:
-                    remote_control("heartbeat", key, cfg.job_id,
-                                   progress=done, total=total_tasks)
+                    if cycle_id:
+                        remote_control("cycle-heartbeat", key, cycle_id,
+                                       progress=done, total=total_tasks)
+                    elif cfg.job_id:
+                        remote_control("heartbeat", key, cfg.job_id,
+                                       progress=done, total=total_tasks)
+                    else:
+                        # Fallback for an older server without cycle commands.
+                        remote_control("heartbeat", key, "", progress=done, total=total_tasks)
                 except (ConnectionError, OSError) as exc:
                     log(f"Stav synchronizace se nepodařilo nahlásit: {exc}")
             if done % 50 == 0 or done == total_tasks:
@@ -487,10 +506,17 @@ def run_cycle(mt5, cfg: argparse.Namespace, key: str, state: dict,
     log(f"Cyklus dokončen: {done}/{total_tasks} symbolů/intervalů, "
         f"{stats['bars']:,} svíček, {stats['failed']} problémů. "
         f"Doba {round(time.monotonic() - started)} s.")
-    if fatal or stats["ok"] + stats["unchanged"] == 0:
+    success = not fatal and stats["ok"] + stats["unchanged"] > 0
+    if cycle_id:
+        try:
+            remote_control("cycle-finish", key, cycle_id, success=success,
+                           message="Dokončen přenos uzavřených svíček." if success
+                           else "Synchronizace skončila chybou.")
+        except (ConnectionError, OSError) as error:
+            log(f"Dokončení cyklu se nepodařilo potvrdit na webu: {error}")
+    if not success:
         log("CYKLUS NEPROSEL: synchronizace není úspěšně potvrzena.")
-        return False
-    return True
+    return success
 
 
 def main() -> int:
