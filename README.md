@@ -635,3 +635,23 @@ Nad seznamem akcií je viditelné tlačítko **„Aktualizovat data z MT5“**, 
 **Důležité:** aktualizace MT5 není to samé jako „↻ Obnovit“ nad grafem – to jen znovu načte již uložená data z FORPSI. Ruční aktualizace z MT5 stáhne nové dokončené svíčky přímo od brokera prostřednictvím běžícího Windows agenta.
 
 Technické změny: site/data-manager/api/sync-control.php, site/data-manager/index.html, app.js, styles.css, scripts/stocktool_mt5_sync.py, scripts/stocktool_mt5_auto_agent.ps1. Žádné samostatné zařízení se nevypíná, obchodní příkazy z webu neexistují.
+
+
+---
+
+## Equity Data Manager v0.6 – ruční požadavek sdílí existující MT5 synchronizaci
+
+Oprava problému: uživatel klikne na **Aktualizovat data z MT5**, ale PC agent právě zpracovává ~2 732 akcie × interval a web ukazuje „Čeká na převzetí“. Dříve se požadavek převzal až po dokončení celého automatického cyklu a spustil **zbytečně další plný cyklus**.
+
+**Nové chování:**
+- Python MT5 stock sync (scripts/stocktool_mt5_sync.py s parametrem --agent-heartbeat) odešle na zabezpečený endpoint cycle-start, pak každých 50 úloh cycle-heartbeat s progress/total a nakonec cycle-finish s výsledkem.
+- site/data-manager/api/sync-control.php ukládá cyklus a webový požadavek v neveřejném souboru se zamykáním flock. Pokud je cyklus právě aktivní, browserový POST request připojí existující úlohu jako linked_cycle a zobrazí aktuální progress. **Druhý přenos se neplánuje.** Pokud request dorazil těsně před cycle-start, zařadí ho do stejného cyklu.
+- Jakmile společný cyklus skončí, server označí propojený webový job jako completed nebo failed a Data Manager znovu načte datasety.
+- Když žádný cyklus neběží, tlačítko se chová jako dříve: požadavek převezme agent při příští kontrole a vykoná --once.
+- Frontend site/data-manager/app.js ukazuje skutečný postup i bez kliknutí. Zobrazuje „Připojit se k aktualizaci“ během automatického běhu a počet hotových úloh. Během provádění propojeného jobu tlačítko nevyvolá opakované volání.
+- Zatuhlý aktivní cyklus vyprší po deseti minutách bez heartbeat; propojený job pak oznámí chybu. Běžné chyby nevyvolají neomezené přenosy.
+- Všechny pokyny pro worker vyžadují původní DPAPI klíč a používají pevné akciové časové rámce H1,H4,D1,W1. FORPSI nikdy nespouští kód na PC vzdáleným shellem.
+
+**Nasazení potřebuje DVA kroky:** (a) ruční Deploy-StockTool.bat v3 pro PHP + web v0.6 na FORPSI; (b) **aktualizovat nainstalovaný Windows agent**. Instalační scripts/stocktool_mt5_auto_install.ps1 nyní nejprve zastaví starou naplánovanou úlohu, stáhne nový agent a znovu ji spustí. Instalaci provádět až po dokončení případného právě běžícího přenosu, protože reinstalace starý běh přeruší. Poslední verze agenta a Pythonu se stahují s parametrem cache-busting, aby se nepoužil starý GitHub RAW obsah. Není třeba měnit hesla ani znovu vytvářet MT5 účet.
+
+**Omezení:** web ukazuje postup podle potvrzených čísel progress/total, nikoliv iluzi průběhu z časovače. Každých ~50 úloh může ukazatel chvíli stát na stejném čísle, přestože MT5 pracuje. Když je PC nebo agent vypnutý, browser nemůže synchronizovat sám. Stav přihlášení k PHP API není stav spojení s MT5. Skutečné nasazení ani fungování na Windows se z GitHub commitu nedá považovat za ověřené.
