@@ -33,9 +33,9 @@ if($method==='POST'){
 $action=$method==='POST'?(string)$data['action']:(
     (($_GET['worker']??'')==='poll')?'poll':'status'
 );
-if(!in_array($action,['status','request','poll','heartbeat','finish'],true))
+if(!in_array($action,['status','request','poll','heartbeat','finish','cycle-start','cycle-heartbeat','cycle-finish'],true))
     respond(422,['ok'=>false,'error'=>'invalid_action']);
-if(in_array($action,['poll','heartbeat','finish'],true)&&!$worker)
+if(in_array($action,['poll','heartbeat','finish','cycle-start','cycle-heartbeat','cycle-finish'],true)&&!$worker)
     respond(403,['ok'=>false,'error'=>'worker_key_required']);
 if($action==='request'){
     // Browser must be authenticated via Secure/HttpOnly session cookie,
@@ -59,7 +59,7 @@ $raw=stream_get_contents($fp);
 $state=($raw&&is_string($raw))?json_decode($raw,true):null;
 if(!is_array($state))$state=[
     'job'=>null,'last_seen'=>0,'last_result'=>'','last_finished_at'=>0,
-    'last_request_at'=>0
+    'last_request_at'=>0,'cycle'=>null
 ];
 $now=time();
 $job=$state['job']??null;
@@ -76,6 +76,35 @@ if(is_array($job)){
         $state['job']=$job;
     }
 }
+// An active cycle is a verified PC worker run, not merely an API login.
+// If its progress heartbeat disappears, mark it failed before accepting new work.
+$cycle=$state['cycle']??null;
+if(is_array($cycle)&&($cycle['state']??'')==='running'&&
+   $now-(int)($cycle['last_progress_at']??$cycle['started_at']??$now)>600){
+    $cycle['state']='failed';
+    $cycle['finished_at']=$now;
+    $cycle['message']='Automatická synchronizace přestala odpovídat.';
+    $state['cycle']=$cycle;
+    $job=$state['job']??null;
+    if(is_array($job)&&($job['state']??'')==='running'&&
+       ($job['linked_cycle']??'')===($cycle['id']??'')){
+        $job['state']='failed';$job['finished_at']=$now;
+        $job['message']='Automatický přenos přestal odpovídat. Zkontroluj PC.';
+        $state['job']=$job;
+        $state['last_result']='failed';$state['last_finished_at']=$now;
+    }
+}
+$cycle=$state['cycle']??null;
+$cycleActive=is_array($cycle)&&($cycle['state']??'')==='running';
+$attachToCycle=static function(array &$job,array $cycle,int $when): void {
+    $job['state']='running';
+    $job['linked_cycle']=$cycle['id'];
+    $job['started_at']=(int)$cycle['started_at'];
+    $job['last_progress_at']=$when;
+    $job['progress']=(int)($cycle['progress']??0);
+    $job['total']=(int)($cycle['total']??0);
+    $job['message']='Připojeno k již běžící automatické synchronizaci MT5.';
+};
 $error=null;$http=200;$claimed=false;
 switch($action){
 case 'request':
@@ -93,16 +122,95 @@ case 'request':
         'last_progress_at'=>null,'progress'=>0,'total'=>0,
         'message'=>'Čekám na zapnutý synchronizátor na PC.'
     ];
+    if($cycleActive){
+        $joined=$state['job'];
+        $attachToCycle($joined,$cycle,$now);
+        $state['job']=$joined;
+    }
     $http=202;break;
 case 'poll':
     $state['last_seen']=$now;
     $previous=$state['job']??null;
     if(is_array($previous)&&($previous['state']??'')==='queued'){
-        $claimed=true;
-        $previous['state']='running';$previous['started_at']=$now;
-        $previous['last_progress_at']=$now;
-        $previous['message']='MT5 synchronizátor převzal požadavek.';
-        $state['job']=$previous;
+        if($cycleActive){
+            $attachToCycle($previous,$cycle,$now);
+            $state['job']=$previous;
+        }else{
+            $claimed=true;
+            $previous['state']='running';$previous['started_at']=$now;
+            $previous['last_progress_at']=$now;
+            $previous['message']='MT5 synchronizátor převzal požadavek.';
+            $state['job']=$previous;
+        }
+    }
+    break;
+case 'cycle-start':
+    $state['last_seen']=$now;
+    if($cycleActive){
+        $http=409;$error='cycle_already_running';break;
+    }
+    $cycle=[
+        'id'=>bin2hex(random_bytes(16)),'state'=>'running',
+        'started_at'=>$now,'last_progress_at'=>$now,'finished_at'=>null,
+        'progress'=>0,'total'=>0,
+        'message'=>'Probíhá pravidelná synchronizace akcií z MT5.'
+    ];
+    $state['cycle']=$cycle;
+    $cycleActive=true;
+    $queued=$state['job']??null;
+    if(is_array($queued)&&($queued['state']??'')==='queued'){
+        $attachToCycle($queued,$cycle,$now);
+        $state['job']=$queued;
+    }
+    break;
+case 'cycle-heartbeat':
+    $state['last_seen']=$now;
+    $id=(string)($data['id']??'');
+    if(!$cycleActive||!preg_match('/^[a-f0-9]{32}$/D',$id)||
+       !hash_equals((string)$cycle['id'],$id)){
+        $http=409;$error='cycle_not_running';break;
+    }
+    $cycle['last_progress_at']=$now;
+    $cycle['progress']=max(0,min(100000,(int)($data['progress']??0)));
+    $cycle['total']=max(0,min(100000,(int)($data['total']??0)));
+    $state['cycle']=$cycle;
+    $linked=$state['job']??null;
+    if(is_array($linked)&&($linked['state']??'')==='running'&&
+       ($linked['linked_cycle']??'')===$cycle['id']){
+        $linked['last_progress_at']=$now;
+        $linked['progress']=$cycle['progress'];
+        $linked['total']=$cycle['total'];
+        $state['job']=$linked;
+    }
+    break;
+case 'cycle-finish':
+    $state['last_seen']=$now;
+    $id=(string)($data['id']??'');
+    if(!$cycleActive||!preg_match('/^[a-f0-9]{32}$/D',$id)||
+       !hash_equals((string)$cycle['id'],$id)){
+        $http=409;$error='cycle_not_running';break;
+    }
+    $success=($data['success']??null)===true;
+    $cycle['state']=$success?'completed':'failed';
+    $cycle['finished_at']=$now;
+    $cycle['last_progress_at']=$now;
+    $cycle['message']=$success?'Automatická synchronizace byla dokončena.':
+       'Automatická synchronizace skončila chybou.';
+    $state['cycle']=$cycle;
+    $linked=$state['job']??null;
+    if(is_array($linked)&&($linked['state']??'')==='running'&&
+       ($linked['linked_cycle']??'')===$cycle['id']){
+        $linked['state']=$cycle['state'];
+        $linked['finished_at']=$now;
+        $linked['last_progress_at']=$now;
+        $linked['progress']=$cycle['progress'];
+        $linked['total']=$cycle['total'];
+        $linked['message']=$success?
+          'Aktuální přenos MT5 dokončen. Nebylo nutné spouštět druhý cyklus.':
+          'Automatická synchronizace selhala. Zkontroluj log PC.';
+        $state['job']=$linked;
+        $state['last_result']=$linked['state'];
+        $state['last_finished_at']=$now;
     }
     break;
 case 'heartbeat':
@@ -123,7 +231,7 @@ case 'finish':
     $previous=$state['job']??null;
     if(!preg_match('/^[a-f0-9]{32}$/D',$id)||
        !is_array($previous)||!hash_equals((string)$previous['id'],$id)||
-       ($previous['state']??'')!=='running'){
+       ($previous['state']??'')!=='running'||isset($previous['linked_cycle'])){
         $http=409;$error='job_not_running';break;
     }
     $success=($data['success']??null)===true;
@@ -148,7 +256,8 @@ if($error!==null)respond($http,['ok'=>false,'error'=>$error]);
 $job=$state['job']??null;
 $response=[
     'ok'=>true,'status'=>$job['state']??'idle',
-    'job'=>$job,'worker_online'=>$now-(int)($state['last_seen']??0)<=120,
+    'job'=>$job,'cycle'=>$state['cycle']??null,
+    'worker_online'=>$now-(int)($state['last_seen']??0)<=120,
     'worker_last_seen'=>(int)($state['last_seen']??0),
     'claimed'=>$claimed,
     'server_time'=>$now
