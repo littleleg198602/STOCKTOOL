@@ -10,7 +10,7 @@ $logPath = Join-Path $work 'equity-sync.log'
 $archive = Join-Path $work 'equity-sync.old.log'
 $keyPath = Join-Path $private 'api_key.dpapi'
 $terminalPathFile = Join-Path $private 'equity_terminal_path.txt'
-$rawScript = 'https://raw.githubusercontent.com/littleleg198602/STOCKTOOL/main/scripts/stocktool_mt5_sync.py'
+$rawScript = 'https://raw.githubusercontent.com/littleleg198602/STOCKTOOL/main/scripts/stocktool_mt5_sync.py?version=equity-v06'
 $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, 'Local\StockTool_Equity_AutoSync_Watchdog')
 $acquired = $false
 $nextRegular = Get-Date
