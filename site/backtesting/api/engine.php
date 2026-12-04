@@ -83,6 +83,13 @@ function bt_signal(array $knownBars, string $symbol, string $strategy): ?string 
     return null;
 }
 
+function bt_net_pct(float $entryOpen, float $exitOpen, int $direction, array $costs): float {
+    $impact = ($costs['spread'] / 2 + $costs['slippage']) / 10000;
+    $entryExecuted = $entryOpen * (1 + $direction * $impact);
+    $exitExecuted = $exitOpen * (1 - $direction * $impact);
+    return $direction * ($exitExecuted / $entryExecuted - 1) * 100 - 2 * $costs['commission'] / 100;
+}
+
 /**
  * Execution at following OPEN (no same-bar fill), fixed OPEN h trading bars
  * later. Spread is full bid-ask in bps, half paid at each execution.
@@ -96,13 +103,9 @@ function bt_trade(array $bars, int $signalIndex, string $symbol,
     $direction=bt_direction($strategy);
     $entryOpen=$bars[$entryIndex]['o'];
     $exitOpen=$bars[$exitIndex]['o'];
-    $impact=($costs['spread']/2+$costs['slippage'])/10000;
-    $entryExecuted=$entryOpen*(1+$direction*$impact);
-    $exitExecuted=$exitOpen*(1-$direction*$impact);
     $gross=$direction*($exitOpen/$entryOpen-1)*100;
-    $net=$direction*($exitExecuted/$entryExecuted-1)*100
-        -2*$costs['commission']/100;
-    return [
+    $net = bt_net_pct($entryOpen, $exitOpen, $direction, $costs);
+    $trade = [
         'symbol'=>$symbol,'strategy'=>$strategy,'setup'=>$setup,
         'horizon'=>$h, 'side'=>$direction===1?'LONG':'SHORT',
         'signal_time'=>$bars[$signalIndex]['t'],
@@ -112,6 +115,12 @@ function bt_trade(array $bars, int $signalIndex, string $symbol,
         'exit'=>round($exitOpen,6),
         'gross_pct'=>round($gross,5),'net_pct'=>round($net,5)
     ];
+    if ($strategy === 'PRESSURE_CONTINUATION' && $setup === 'PANIC') {
+        // Price the alternate side on exactly the accepted short's opens.
+        $longNet = bt_net_pct($entryOpen, $exitOpen, 1, $costs);
+        $trade['panic_long_net_pct'] = round($longNet, 5);
+    }
+    return $trade;
 }
 
 /** Evaluate all selected horizons using ONE historical signal pass. */
