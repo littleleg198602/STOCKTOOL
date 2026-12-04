@@ -17,10 +17,17 @@ Write-Host ''
 if (-not (Test-Path -LiteralPath $secret)) {
     throw 'Chybí šifrovaný StockTool API klíč v tomto Windows účtu. Nejprve spusť původní synchronizátor StockTool-MT5-MULTI-TF.bat a nastav klíč jednou.'
 }
-& py -3 -c 'import MetaTrader5,truststore;print("Python MT5 + truststore OK")'
-if ($LASTEXITCODE -ne 0) {
-    throw 'Chybí Python nebo knihovny MetaTrader5/truststore. Nejprve spusť původní StockTool-MT5-MULTI-TF.bat.'
+# PowerShell 5.1 strips nested quotation marks from py -c arguments.
+# Import-only validation avoids the broken print("...") command that caused
+# SyntaxError: '(' was never closed on Windows.
+if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
+    throw 'Není dostupný Python launcher py. Zkontroluj instalaci Pythonu.'
 }
+& py -3 -c 'import MetaTrader5; import truststore'
+if ($LASTEXITCODE -ne 0) {
+    throw 'Python nemůže načíst knihovny MetaTrader5 a truststore. Spusť původní StockTool-MT5-MULTI-TF.bat pro jejich instalaci.'
+}
+Write-Host 'Python a knihovny MetaTrader5 / truststore: OK' -ForegroundColor Green
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 Write-Host 'Vyber správný MT5 pro AKCIE. Pokud je na PC více MT5, zadej plnou cestu k terminal64.exe.' -ForegroundColor Yellow
 $existing = ''
@@ -48,6 +55,10 @@ Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $agent -TimeoutSec 20
 if ((Get-Item -LiteralPath $agent).Length -lt 1000) {
     throw 'Stažený agent je neúplný; úloha nebyla vytvořena.'
 }
+# Scheduled Task launches Windows PowerShell 5.1: its UTF-8 scripts require
+# a BOM for Czech text to remain readable.
+$agentText=[System.IO.File]::ReadAllText($agent,[System.Text.Encoding]::UTF8)
+[System.IO.File]::WriteAllText($agent,$agentText,(New-Object System.Text.UTF8Encoding($true)))
 $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $agent)
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $account
