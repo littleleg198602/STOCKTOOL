@@ -5,8 +5,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
     header('Allow: GET');
     respond(405, ['ok'=>false, 'error'=>'get_required']);
 }
-$nativePlan = ($_GET['format'] ?? '') === 'mt5';
-$cfg = setup(!$nativePlan); // Native MT5 plans require the header key, not a browser session.
+$cfg = setup(true); // accepts secure browser session or original API key
 $datasets = [];
 
 // Files are much smaller than OHLCV datasets and can be listed frequently.
@@ -52,26 +51,4 @@ usort($datasets, static function($a,$b): int {
     $name = strcmp($a['symbol'], $b['symbol']);
     return $name ?: strcmp($a['timeframe'], $b['timeframe']);
 });
-if ($nativePlan) {
-    $symbols = []; $latest = [];
-    foreach ($datasets as $item) {
-        $symbol = (string)($item['symbol'] ?? '');
-        $frame = (string)($item['timeframe'] ?? '');
-        if (!preg_match('/^[A-Z0-9._:-]{1,30}$/D', $symbol)) continue;
-        $symbols[$symbol] = true;
-        $latest[$symbol.'|'.$frame] = max(0, (int)($item['last_time'] ?? 0));
-    }
-    if (!$symbols || count($symbols) > 1000) {
-        respond(422, ['ok'=>false,'error'=>'mt5_plan_requires_1_to_1000_existing_symbols']);
-    }
-    ksort($symbols, SORT_STRING);
-    header('Content-Type: text/plain; charset=utf-8');
-    echo "STOCKTOOL_PLAN_V1\n";
-    foreach ($symbols as $symbol => $_) {
-        foreach (['H1','H4','D1','W1'] as $frame) {
-            echo $symbol.'|'.$frame.'|'.($latest[$symbol.'|'.$frame] ?? 0)."\n";
-        }
-    }
-    exit;
-}
 respond(200, ['ok'=>true, 'datasets'=>$datasets, 'server_time'=>time()]);
