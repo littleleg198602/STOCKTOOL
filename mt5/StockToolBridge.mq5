@@ -172,7 +172,7 @@ void DatasetStep() {
       int copied;
       ArraySetAsSeries(g_rates,false);
       if(stored==0) copied=CopyRates(symbol,period,1,InpInitialBars,g_rates);
-      else copied=CopyRates(symbol,period,(datetime)(stored+1),lastClosed,g_rates);
+      else copied=CopyRates(symbol,period,stored,lastClosed,g_rates);
       if(copied<1 || !SeriesInfoInteger(symbol,period,SERIES_SYNCHRONIZED)) {
          ArrayResize(g_rates,0);RetryDataset("history download incomplete");return;
       }
@@ -182,6 +182,9 @@ void DatasetStep() {
       }
       if(g_rates[copied-1].time!=lastClosed) {
          ArrayResize(g_rates,0);RetryDataset("latest closed candle missing");return;
+      }
+      if(stored>0 && g_rates[0].time!=stored) {
+         ArrayResize(g_rates,0);RetryDataset("broker history does not reach the saved checkpoint");return;
       }
    }
    int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
