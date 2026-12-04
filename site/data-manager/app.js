@@ -73,11 +73,11 @@
   function setSyncStatus(text, workerOnline = false, waiting = false) {
     $("mt5-update-status").textContent = text;
     $("mt5-worker-status").textContent = workerOnline ?
-      "Akciový synchronizátor na PC je dostupný." :
-      "PC synchronizátor není dostupný. Musí být spuštěný společně s MT5.";
+      "Propojení s MT5 je dostupné." :
+      "Čekám na MT5 s modulem StockToolBridge připojeným k jednomu grafu.";
     $("mt5-update-button").disabled = !signedIn || waiting;
     $("mt5-update-button").textContent = waiting ?
-      "↻ Aktualizace čeká / probíhá…" : "↻ Aktualizovat data z MT5";
+      "Aktualizace čeká / probíhá…" : "Aktualizovat data z MT5";
     $("mt5-worker-status").classList.toggle("worker-online",workerOnline);
   }
 
@@ -91,11 +91,11 @@
       const online = !!result.worker_online;
       const pending = state === "queued" || state === "running";
       let text = online ?
-        "MT5 synchronizátor je připojen. Můžeš vyžádat okamžitou aktualizaci." :
-        "Synchronizátor na PC není aktivní. Pro aktualizaci musí běžet PC s akciovým MT5.";
+        "MT5 je připojený. Aktualizaci spustíš tlačítkem." :
+        "Propojení s MT5 zatím neodpovídá. Zkontroluj modul StockToolBridge v MT5.";
       if (state === "queued") text = online ?
-        "Požadavek čeká na převzetí synchronizátorem." :
-        "Požadavek je uložený. Čekám na zapnutí PC synchronizátoru.";
+        "Požadavek čeká na převzetí v MT5." :
+        "Požadavek je uložený. Čekám na běžící MT5 s připojeným modulem StockToolBridge.";
       if (state === "running") {
         const done = Number(job?.progress || 0), total = Number(job?.total || 0);
         text = "MT5 nyní aktualizuje data" +
@@ -104,7 +104,7 @@
       if (state === "completed") text = "Poslední požadavek dokončen: " +
         (job?.message || "Kontrola MT5 proběhla.");
       if (state === "failed" || state === "expired") text = "Aktualizace se nezdařila: " +
-        (job?.message || "Zkontroluj PC synchronizátor.");
+        (job?.message || "Zkontroluj propojení StockToolBridge v MT5.");
       setSyncStatus(text,online,pending);
       if (state === "completed" && expectedSyncJob === job?.id && lastSyncStatus !== "completed") {
         await refreshAll();
@@ -121,7 +121,7 @@
   async function requestMT5Update() {
     if (!signedIn) return flash("Nejprve se přihlas do StockToolu.", true);
     $("mt5-update-button").disabled = true;
-    $("mt5-update-status").textContent = "Posílám požadavek na akciový MT5 synchronizátor…";
+    $("mt5-update-status").textContent = "Posílám požadavek do MT5…";
     try {
       const response = await fetch(API + "sync-control.php", {
         method:"POST", credentials:"same-origin", cache:"no-store",
@@ -138,7 +138,7 @@
       lastSyncStatus = "queued";
       setSyncStatus(result.worker_online ?
         "Požadavek odeslán. Čekám, až ho MT5 převezme." :
-        "Požadavek odeslán. Na PC ale neběží synchronizátor; musí být spuštěn.",
+        "Požadavek odeslán. MT5 zatím neodpovídá; zkontroluj připojený modul StockToolBridge.",
         !!result.worker_online,true);
       // The request only queues work; never announce a completed upload here.
     } catch (error) {
@@ -171,9 +171,9 @@
         "Pozor: nové svíčky nepřišly již " + days + " dní";
       $("sync-health-detail").textContent =
         "Poslední zápis " + stamp(lastUpdate * 1000) +
-        ". Webové přihlášení funguje, ale nezaručuje běžící MT5 sync. " +
-        "Na Windows PC spusť synchronizátor pro akcie nebo nastav automatické spouštění; " +
-        "MT5 a Windows účet musí zůstat aktivní.";
+        ". Přihlášení k webu neznamená připojení k MT5. " +
+        "V MT5 připoj StockToolBridge k jednomu grafu a klikni na Aktualizovat data z MT5. " +
+        "MT5 musí během přenosu zůstat spuštěný.";
     }
   }
 
@@ -315,7 +315,7 @@
       }
       renderCatalog();
       if (selected) await loadSelected();
-      else setEmpty("Čeká na svíčky z MT5", "Zapni MT5 a spusť hromadný synchronizační program.");
+      else setEmpty("Čeká na svíčky z MT5", "Zapni MT5 s připojeným modulem StockToolBridge a vyžádej aktualizaci.");
       $("api-status").textContent = "API dostupné · poslední kontrola " + new Date().toLocaleTimeString("cs-CZ");
       connectedState(true);
     } catch (error) {

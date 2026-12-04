@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /**
  * Authenticated StockTool Equity MT5 sync request queue (single job).
- * FORPSI CANNOT read local MT5: a Windows agent polls this queue and uploads
+ * FORPSI CANNOT read local MT5: the native MT5 bridge or Windows agent polls this queue and uploads
  * real completed candles through the pre-existing authenticated ingest API.
  * No shell commands, API keys, personal data or paths enter the queue.
  */
@@ -15,6 +15,9 @@ if(!in_array($method,['GET','POST'],true)){
 $cfg=setup(true);
 $key=(string)($_SERVER['HTTP_X_STOCKTOOL_KEY']??'');
 $worker=($key!==''&&hash_equals(private_key(),$key));
+$native=($_GET['client']??'')==='mt5';
+$textProtocol=($_GET['format']??'')==='mt5';
+if($textProtocol&&!$worker)respond(403,['ok'=>false,'error'=>'worker_key_required']);
 $data=null;
 if($method==='POST'){
     if((int)($_SERVER['CONTENT_LENGTH']??0)>2048)
@@ -61,7 +64,7 @@ if(is_array($job)){
     $age=$now-(int)($job['created_at']??$now);
     if(($job['state']??'')==='queued'&&$age>7200){
         $job['state']='expired';$job['finished_at']=$now;
-        $job['message']='Požadavek vypršel: synchronizátor nebyl dostupný.';
+        $job['message']='Požadavek vypršel: propojení s MT5 nebylo dostupné.';
         $state['job']=$job;
     }
     if(($job['state']??'')==='running'&&$now-(int)($job['last_progress_at']??$job['started_at']??$now)>7200){
@@ -85,24 +88,38 @@ case 'request':
         'id'=>bin2hex(random_bytes(16)),'state'=>'queued',
         'created_at'=>$now,'started_at'=>null,'finished_at'=>null,
         'last_progress_at'=>null,'progress'=>0,'total'=>0,
-        'message'=>'Čekám na zapnutý synchronizátor na PC.'
+        'message'=>'Čekám na připojení běžícího MT5.'
     ];
     $http=202;break;
 case 'poll':
     $state['last_seen']=$now;
+    $state['worker_kind']=$native?'mt5':'python';
     $previous=$state['job']??null;
     if(is_array($previous)&&($previous['state']??'')==='queued'){
         $claimed=true;
         $previous['state']='running';$previous['started_at']=$now;
         $previous['last_progress_at']=$now;
-        $previous['message']='MT5 synchronizátor převzal požadavek.';
+        $previous['message']=$native?'MT5 převzal požadavek z webu.':'Přenos dat převzal požadavek.';
         $state['job']=$previous;
+    }elseif($native&&is_array($previous)&&($previous['state']??'')==='running'){
+        // Only resume the job ID saved by this native bridge before its restart.
+        $resume=(string)($_GET['resume']??'');
+        if(preg_match('/^[a-f0-9]{32}$/D',$resume)&&hash_equals((string)$previous['id'],$resume)){
+            $claimed=true;
+            $previous['last_progress_at']=$now;
+            $state['job']=$previous;
+        }
     }
     break;
 case 'heartbeat':
     $state['last_seen']=$now;
+    if($native)$state['worker_kind']='mt5';
     $id=(string)($data['id']??'');
     $previous=$state['job']??null;
+    if($native&&(!preg_match('/^[a-f0-9]{32}$/D',$id)||!is_array($previous)||
+       !hash_equals((string)($previous['id']??''),$id)||($previous['state']??'')!=='running')){
+        $http=409;$error='job_not_running';break;
+    }
     if($id!==''&&is_array($previous)&&hash_equals((string)$previous['id'],$id)&&
        ($previous['state']??'')==='running'){
         $previous['last_progress_at']=$now;
@@ -144,7 +161,14 @@ $response=[
     'ok'=>true,'status'=>$job['state']??'idle',
     'job'=>$job,'worker_online'=>$now-(int)($state['last_seen']??0)<=120,
     'worker_last_seen'=>(int)($state['last_seen']??0),
+    'worker_kind'=>$state['worker_kind']??'unknown',
     'claimed'=>$claimed,
     'server_time'=>$now
 ];
+if($textProtocol){
+    header('Content-Type: text/plain; charset=utf-8');
+    http_response_code($http);
+    echo "STOCKTOOL_CONTROL_V1\nJOB=".($claimed?(string)$job['id']:'')."\n";
+    exit;
+}
 respond($http,$response);

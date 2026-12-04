@@ -6,7 +6,7 @@
 <meta name="description" content="StockTool Data Manager – automatická hromadná synchronizace akcií z MetaTraderu 5.">
 <title>Data Manager – MT5 Live | StockTool</title>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./styles.css?v=sync5"><script src="./app.js?v=sync5" defer></script>
+<link rel="stylesheet" href="./styles.css?v=mt5-native-v2"><script src="./app.js?v=mt5-native-v2" defer></script>
 </head>
 <body>
 <a href="#main" class="skip-link">Přejít na aplikaci</a>
@@ -15,13 +15,13 @@
     <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="m5 21 8-8 6 5 8-10M21 8h6v6" stroke="currentColor" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
     <span>STOCK<span>TOOL</span><small>.EU</small></span>
   </a>
-  <div class="topbar-right"><span class="topbar-title">/ DATA MANAGER</span><span class="version-tag">MT5 BRIDGE · V0.5</span><a class="back-link dm-buy-link" href="../buy-scanner/">BUY Scanner ↗</a><a class="back-link dm-short-link" href="../short-scanner/">SHORT Scanner ↘</a><a class="back-link dm-pressure-link" href="../market-pressure/">Market Pressure ↗</a><a class="back-link dm-backtest-link" href="../backtesting/">Backtesting ↗</a><a class="back-link dm-market-link" href="../market-data/">Market Data ↗</a><a class="back-link" href="../">← Platforma</a></div>
+  <div class="topbar-right"><span class="topbar-title">/ DATA MANAGER</span><span class="version-tag">MT5 BRIDGE · V2.0</span><a class="back-link dm-buy-link" href="../buy-scanner/">BUY Scanner ↗</a><a class="back-link dm-short-link" href="../short-scanner/">SHORT Scanner ↘</a><a class="back-link dm-pressure-link" href="../market-pressure/">Market Pressure ↗</a><a class="back-link dm-backtest-link" href="../backtesting/">Backtesting ↗</a><a class="back-link dm-market-link" href="../market-data/">Market Data ↗</a><a class="back-link" href="../">← Platforma</a></div>
 </div></header>
 <main class="container" id="main">
   <div class="page-heading">
     <div><div class="eyebrow"><span class="status-dot"></span> PŘÍMÉ PROPOJENÍ <span class="eyebrow-divider">//</span> METATRADER 5</div>
       <h1>Data <span>Manager.</span></h1>
-      <p>Historické OHLCV svíčky stovek akcií přímo z MetaTraderu 5. Jeden proces pro H1, H4, D1 a W1, automatická synchronizace a kontrola dostupnosti dat.</p>
+      <p>Historické OHLCV svíčky stovek akcií přímo z MetaTraderu 5. Intervaly H1, H4, D1 a W1. Aktualizaci spustíš tlačítkem; přenos zajistí modul přímo v MT5.</p>
     </div>
     <div class="local-notice"><span class="notice-icon">↗</span><span><strong>MT5 → StockTool</strong><small id="connection-label">Zatím nepřipojeno</small></span></div>
   </div>
@@ -34,18 +34,18 @@
   <section class="manual-mt5-sync" aria-label="Ruční aktualizace z MetaTraderu 5">
     <div class="manual-mt5-sync-copy">
       <strong>Aktualizace z MT5</strong>
-      <p id="mt5-update-status" role="status" aria-live="polite">Kontroluji spojení s akciovým synchronizátorem na PC…</p>
-      <small id="mt5-worker-status">Zjišťuji dostupnost synchronizátoru</small>
+      <p id="mt5-update-status" role="status" aria-live="polite">Kontroluji propojení s MT5…</p>
+      <small id="mt5-worker-status">Zjišťuji dostupnost MT5</small>
     </div>
     <div class="manual-mt5-sync-actions">
-      <button id="mt5-update-button" class="btn btn-primary" type="button" disabled>↻ Aktualizovat data z MT5</button>
-      <a class="manual-mt5-help" href="https://github.com/littleleg198602/STOCKTOOL/blob/main/scripts/StockTool-MT5-AKCIE-INSTALOVAT.bat" target="_blank" rel="noopener noreferrer">Nastavit PC synchronizátor ↗</a>
+      <button id="mt5-update-button" class="btn btn-primary" type="button" disabled>Aktualizovat data z MT5</button>
+      <a class="manual-mt5-help" href="#mt5-connection-help">Nastavení v MT5</a>
     </div>
   </section>
   <section id="sync-health" class="sync-health" aria-live="polite" hidden>
     <div><strong id="sync-health-heading">Kontrola aktualizace MT5</strong>
     <p id="sync-health-detail">Ověřuji stáří dat.</p></div>
-    <a href="https://github.com/littleleg198602/STOCKTOOL/blob/main/scripts/StockTool-MT5-AKCIE-INSTALOVAT.bat" target="_blank" rel="noopener noreferrer">Nastavit automatickou synchronizaci ↗</a>
+    <a href="#mt5-connection-help">Nastavení v MT5</a>
   </section>
   <div class="app-layout">
     <aside class="sidebar">
@@ -59,14 +59,13 @@
         </div>
         <button id="disconnect-button" class="btn btn-outline btn-block" type="button" disabled>Odhlásit z tohoto prohlížeče</button>
         <p class="micro-copy" id="api-status">Ověření webového API ještě neproběhlo.</p>
-        <details class="export-help">
+        <details class="export-help" id="mt5-connection-help">
           <summary>Jak propojit MetaTrader 5?</summary>
-          <p>1. Na FORPSI vytvoř neveřejný soubor <code>/stocktool.eu/stocktool-private/config.php</code> s API klíčem (viz návod na GitHubu).</p>
-          <p>2. Na počítači s běžícím MT5 spusť <a href="https://github.com/littleleg198602/STOCKTOOL/blob/main/scripts/StockTool-MT5-MULTI-TF.bat" target="_blank" rel="noopener noreferrer">StockTool-MT5-MULTI-TF.bat</a>. Jeden Python konektor postupně načítá všechny akcie a časové rámce.</p>
-          <p>3. Poprvé zadáš přístupový klíč; Windows ho uloží šifrovaně pouze pro tvůj účet. V MetaTraderu 5 nic neinstaluješ.</p>
-          <p>4. Konektor najde akcie u brokera a synchronizuje samostatná originální MT5 data H1, H4, D1 a W1. Bez otevření jednotlivých grafů.</p>
-          <p>5. Pro nové svíčky musí běžet MT5 i synchronizátor na tomto Windows PC. Přihlášení ve webu není dokladem, že konektor běží.</p>
-          <p>6. Doporučené nastavení: <a href="https://github.com/littleleg198602/STOCKTOOL/blob/main/scripts/StockTool-MT5-AKCIE-INSTALOVAT.bat" target="_blank" rel="noopener noreferrer">StockTool-MT5-AKCIE-INSTALOVAT.bat</a> zaregistruje automatický běh při přihlášení do Windows a opakuje synchronizaci. Není třeba zadávat API klíč znovu.</p>
+          <p>1. V akciovém MetaTraderu 5 připoj <strong>StockToolBridge</strong> z Navigátoru → Experti → StockToolWeb k jednomu grafu. Jeden modul obslouží akcie uložené v Data Manageru.</p>
+          <p>2. V parametru <code>InpApiKey</code> nastav stejný klíč jako pro Data Manager. Klíč neposílej do chatu.</p>
+          <p>3. V Nástroje → Možnosti → Expertní poradci povol WebRequest pro <code>https://www.stocktool.eu</code>.</p>
+          <p>4. Nech MT5 spuštěný a na webu stiskni <strong>Aktualizovat data z MT5</strong>. Průběh i výsledek přenosu uvidíš zde. Python program ani úlohu Windows spouštět nemusíš.</p>
+          <p><a href="./downloads/StockToolBridge.ex5" download>Stáhnout modul pro MT5</a> · <a href="https://github.com/littleleg198602/STOCKTOOL/blob/main/mt5/StockToolBridge.mq5" target="_blank" rel="noopener noreferrer">Zdrojový kód</a></p>
         </details>
       </section>
       <section class="panel datasets-panel" aria-labelledby="sets-title">
@@ -99,7 +98,7 @@
             </div>
           </div>
           <div class="chart-wrapper" id="chart-wrapper"><canvas id="chart" height="328" role="img" aria-label="Svíčkový graf aktuálního datasetu"></canvas>
-          <div class="chart-empty" id="chart-empty"><span>▥</span><strong>Žádná data z MT5</strong><small>Připoj API a spusť hromadný Python konektor na PC s MT5.</small></div></div>
+          <div class="chart-empty" id="chart-empty"><span>▥</span><strong>Žádná data z MT5</strong><small>Přihlas se, připoj StockToolBridge v MT5 a vyžádej aktualizaci tlačítkem.</small></div></div>
           <div class="chart-bottom"><span id="chart-caption">Čas v UTC, podle odeslaných časových značek MT5.</span><span class="legend"><i class="up"></i> Růstová <i class="down"></i> Poklesová</span></div>
           <div class="hover-details" id="hover-details">Po najetí myší na svíčku zde uvidíš OHLCV.</div>
         </div>
@@ -107,7 +106,7 @@
         <div class="table-scroll"><table><thead><tr><th>Čas (MT5, UTC)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Tick volume</th></tr></thead><tbody id="data-rows"><tr><td colspan="6" class="table-empty">Zatím žádné svíčky.</td></tr></tbody></table></div>
         <div class="pagination"><span id="page-text">—</span><div><button class="page-btn" id="prev-page" type="button" disabled>←</button><button class="page-btn" id="next-page" type="button" disabled>→</button></div></div>
       </section>
-      <div class="about-panel"><span class="about-icon">i</span><div><strong>Automatická synchronizace, ne přímé spojení prohlížeče s MT5</strong><p>Hromadný Python konektor čte dokončené svíčky přímo z MT5, bezpečně je posílá na server a web je načítá přes API. Nové svíčky přicházejí při běžícím terminálu a konektoru. Data se mohou lišit mezi brokery a tick volume není skutečný burzovní objem. Odesílání musí odpovídat podmínkám brokera.</p></div></div>
+      <div class="about-panel"><span class="about-icon">i</span><div><strong>Aktualizace tlačítkem, přenos přímo v MT5</strong><p>Modul StockToolBridge v běžícím MT5 převezme požadavek z webu a pošle dokončené svíčky H1, H4, D1 a W1. Nevytváří obchody. Tick volume odpovídá datům dostupným u brokera.</p></div></div>
     </div>
   </div>
 </main>
