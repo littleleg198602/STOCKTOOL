@@ -50,17 +50,23 @@ $valid = ['outcome'=>'success','record'=>$record,'error'=>null,'manifest'=>[],'a
 check($status === 200 && $receipt['receipt'] === 'stored' && $receipt['id'] === $id, 'checked receipt');
 [, $receipt] = studio_worker($state, $finish + ['result'=>$valid], $items, $private, $now);
 check($receipt['receipt'] === 'already_stored', 'delivery idempotent');
-check(!studio_export($state,'human') && !studio_export($state,'release'), 'AI cannot approve release');
-check(studio_apply_approval($state['jobs'][$id], 'approve', $now) &&
-      count(studio_export($state,'human')) === 1 && !studio_export($state,'release'), 'human gate separate');
-check(!studio_apply_approval($state['jobs'][$id], 'approve_production', $now), 'no manufacturing without art');
+check(!studio_export($state,'human',$private) && !studio_export($state,'release',$private), 'AI cannot approve release');
+check(studio_apply_approval($state['jobs'][$id], 'approve', $now, $private, $id) &&
+      count(studio_export($state,'human',$private)) === 1 && !studio_export($state,'release',$private), 'human gate separate');
+check(!studio_apply_approval($state['jobs'][$id], 'approve_production', $now, $private, $id), 'no manufacturing without art');
+$pngChunk = fn(string $tag, string $data) => pack('N', strlen($data)).$tag.$data.pack('N', crc32($tag.$data));
+$png = "\x89PNG\r\n\x1a\n".$pngChunk('IHDR', pack('NNCCCCC', 1024, 1024, 8, 0, 0, 0, 0))
+    .$pngChunk('IDAT', gzcompress(str_repeat("\x00".str_repeat("\xff", 1024), 1024))).$pngChunk('IEND', '');
+$metadata = ['status'=>'ready','bytes'=>strlen($png),'sha256'=>hash('sha256', $png)];
 $state['jobs'][$id]['assets'] = ['stone'=>true,'engraving'=>true];
 $state['jobs'][$id]['record']['art_revision'] = str_repeat('d',64);
-$state['jobs'][$id]['record']['asset_manifest'] = ['stone'=>['status'=>'ready'],'engraving'=>['status'=>'ready']];
-check(studio_apply_approval($state['jobs'][$id], 'approve_art', $now) && !studio_export($state,'release'),
+$state['jobs'][$id]['record']['asset_manifest'] = ['stone'=>$metadata,'engraving'=>$metadata];
+studio_atomic($private.'/'.$id.'-stone.png', $png);
+studio_atomic($private.'/'.$id.'-engraving.png', $png);
+check(studio_apply_approval($state['jobs'][$id], 'approve_art', $now, $private, $id) && !studio_export($state,'release',$private),
       'art gate separate');
-check(studio_apply_approval($state['jobs'][$id], 'approve_production', $now)
-      && studio_export($state,'release')[0]['release_status'] === 'release_ready', 'production gate and release');
+check(studio_apply_approval($state['jobs'][$id], 'approve_production', $now, $private, $id)
+      && studio_export($state,'release',$private)[0]['release_status'] === 'release_ready', 'production gate and release');
 
 check(studio_queue($state, 'bezdez', 'motif', false, $id, $now), 'rerun linked to archived job');
 [, $queued] = studio_worker($state, $claim($worker), $items, $private, $now);
@@ -71,13 +77,9 @@ $state['jobs'][$rerun]['cancelled_lease'] = hash('sha256', $newLease);
 $state['jobs'][$rerun]['status'] = 'cancelled';
 [, $receipt] = studio_worker($state, $key + ['action'=>'finish','delivery_id'=>str_repeat('f',64)], $items, $private, $now);
 check($receipt['receipt'] === 'cancelled' && $receipt['id'] === $rerun, 'cancelled delivery authenticated');
-check(count(studio_export($state,'release')) === 1, 'old job unaffected by retry');
+check(count(studio_export($state,'release',$private)) === 1, 'old job unaffected by retry');
 check(studio_png('bad', ['status'=>'ready','bytes'=>10,'sha256'=>str_repeat('0',64)]) === null, 'invalid PNG rejected');
 
-$pngChunk = fn(string $tag, string $data) => pack('N', strlen($data)).$tag.$data.pack('N', crc32($tag.$data));
-$png = "\x89PNG\r\n\x1a\n".$pngChunk('IHDR', pack('NNCCCCC', 1024, 1024, 8, 0, 0, 0, 0))
-    .$pngChunk('IDAT', gzcompress(str_repeat("\x00".str_repeat("\xff", 1024), 1024))).$pngChunk('IEND', '');
-$metadata = ['status'=>'ready','bytes'=>strlen($png),'sha256'=>hash('sha256', $png)];
 check(studio_png(base64_encode($png), $metadata) === $png, 'valid PNG and hash checked');
 check(studio_png(base64_encode($png), ['sha256'=>str_repeat('0',64)] + $metadata) === null, 'wrong hash rejected');
 $assetJob = ['mode'=>'motif','castle'=>'bezdez'];
@@ -92,3 +94,6 @@ $graphic['outcome'] = 'partial';
 $graphic['error'] = ['code'=>'required_asset_unavailable','stage'=>'delivery','retryable'=>true];
 check((studio_result($assetJob, $graphic)['manifest']['stone']['status'] ?? '') === 'asset_too_large',
       'partial result preserves required asset error');
+
+studio_atomic($private.'/'.$id.'-engraving.png', str_repeat('x', strlen($png)));
+check(!studio_export($state,'release',$private), 'altered on-disk asset blocks release');

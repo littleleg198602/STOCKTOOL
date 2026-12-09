@@ -141,13 +141,13 @@ function studio_claim(array &$state, array $items, string $worker, int $now): ar
     ]];
 }
 
-function studio_apply_approval(array &$job, string $action, int $now): bool {
+function studio_apply_approval(array &$job, string $action, int $now, string $private, string $id): bool {
     if (!isset($job['record']) || ($job['record']['status'] ?? '') !== 'ai_reviewed'
         || !in_array($job['status'], ['review', 'approved'], true)) {
         return false;
     }
     $record = &$job['record'];
-    $hasArt = studio_art_valid($job);
+    $hasArt = $action !== 'approve' && studio_art_valid($job, $private, $id);
     if ($action === 'approve') {
         $job['status'] = 'approved';
         $record['human_reviewed'] = true;
@@ -166,23 +166,33 @@ function studio_apply_approval(array &$job, string $action, int $now): bool {
     return true;
 }
 
-function studio_art_valid(array $job): bool {
-    return ($job['record']['schema_version'] ?? '') === '0.3.0'
-        && studio_key($job['record']['art_revision'] ?? null, 64)
-        && !empty($job['assets']['stone']) && !empty($job['assets']['engraving'])
-        && ($job['record']['asset_manifest']['stone']['status'] ?? '') === 'ready'
-        && ($job['record']['asset_manifest']['engraving']['status'] ?? '') === 'ready';
+function studio_art_valid(array $job, string $private, string $id): bool {
+    if (($job['record']['schema_version'] ?? '') !== '0.3.0'
+        || !studio_key($job['record']['art_revision'] ?? null, 64) || !studio_key($id, 24)) {
+        return false;
+    }
+    foreach (STONIO_ASSETS as $name) {
+        $asset = $job['record']['asset_manifest'][$name] ?? [];
+        $path = $private.'/'.$id.'-'.$name.'.png';
+        if (empty($job['assets'][$name]) || ($asset['status'] ?? '') !== 'ready'
+            || !studio_key($asset['sha256'] ?? null, 64) || !is_file($path)
+            || filesize($path) !== ($asset['bytes'] ?? null)
+            || !hash_equals($asset['sha256'], (string)hash_file('sha256', $path))) {
+            return false;
+        }
+    }
+    return true;
 }
 
-function studio_export(array $state, string $kind): array {
+function studio_export(array $state, string $kind, string $private): array {
     $rows = [];
     foreach ($state['jobs'] as $id => $job) {
         if ($job['status'] !== 'approved' || ($job['record']['human_reviewed'] ?? false) !== true) {
             continue;
         }
-        if ($kind === 'release' && (!studio_art_valid($job)
-            || ($job['record']['art_reviewed'] ?? false) !== true
-            || ($job['record']['engraving_production_ready'] ?? false) !== true)) {
+        if ($kind === 'release' && (($job['record']['art_reviewed'] ?? false) !== true
+            || ($job['record']['engraving_production_ready'] ?? false) !== true
+            || !studio_art_valid($job, $private, $id))) {
             continue;
         }
         $row = $job['record'];

@@ -96,11 +96,11 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
       $_SESSION['flash'] = $queued ? 'Úloha byla zařazena.' : 'Pro tento hrad už běží nebo čeká úloha.';
   } elseif (in_array($action, ['approve', 'approve_art', 'approve_production', 'reject', 'abandon'], true)) {
       $id = (string)($_POST['job'] ?? '');
-      $changed = state(function (array &$s) use ($id, $action) {
+      $changed = state(function (array &$s) use ($id, $action, $private) {
           if (!isset($s['jobs'][$id])) return false;
           $job = &$s['jobs'][$id];
           if (in_array($action, ['approve', 'approve_art', 'approve_production'], true)) {
-              return studio_apply_approval($job, $action, time());
+              return studio_apply_approval($job, $action, time(), $private, $id);
           }
           if ($action === 'reject' && in_array($job['status'], ['review', 'needs_review', 'approved'], true)) {
               $job['status'] = 'rejected';
@@ -153,7 +153,7 @@ if (isset($_GET['asset'])) {
 if (isset($_GET['export'])) {
     if (!$authorized) reply(401, ['error' => 'auth']);
     $kind = $_GET['export'] === 'release' ? 'release' : 'human';
-    $records = state(fn(array &$s) => studio_export($s, $kind), false);
+    $records = state(fn(array &$s) => studio_export($s, $kind, $private), false);
     $filename = $kind === 'release' ? 'stonio-release-ready.json' : 'stonio-approved.json';
     header('Content-Type: application/json; charset=utf-8');
     header('Content-Disposition: attachment; filename="'.$filename.'"');
@@ -183,7 +183,7 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <?php if($message):?><p role="status"><?=esc($message)?></p><?php endif;?>
 <div class="metrics"><?php foreach(['Kandidáti'=>count($pilot),'Ve frontě'=>$counts['queued']??0,
     'Běží'=>$counts['running']??0,'Ke kontrole'=>($counts['review']??0)+($counts['needs_review']??0),
-    'Výrobně schváleno'=>count(studio_export($s, 'release'))] as $k=>$v):?>
+    'Výrobně schváleno'=>count(studio_export($s, 'release', $private))] as $k=>$v):?>
     <div><small><?=esc($k)?></small><strong><?=$v?></strong></div><?php endforeach;?></div>
 <section><h2>Server agentů</h2><p id="worker-state">Poslední kontakt: <?=esc($s['worker_seen']??'nikdy')?></p>
 <p id="poll-status" role="status"></p></section>
@@ -204,7 +204,7 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
     $r = $j['record'] ?? null;
     $active = in_array($j['status'], ['queued', 'running'], true);
     $fresh = ($r['schema_version'] ?? '') === '0.3.0';
-    $hasArt = studio_art_valid($j);
+    $hasArt = studio_art_valid($j, $private, $id);
     $human = ($r['human_reviewed'] ?? false) === true;
     $art = ($r['art_reviewed'] ?? false) === true;
     $production = ($r['engraving_production_ready'] ?? false) === true;
