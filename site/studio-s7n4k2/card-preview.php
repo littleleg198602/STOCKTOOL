@@ -79,6 +79,13 @@ function stonio_preview(array $record,array $job,string $id,?array $previous=nul
     $stone='?job='.rawurlencode($artId).'&asset=stone';
     $lat=is_numeric($record['latitude']??null)?number_format((float)$record['latitude'],5,'.','').'° N':'—';
     $lon=is_numeric($record['longitude']??null)?number_format((float)$record['longitude'],5,'.','').'° E':'—';
+    $googleMap='';
+    foreach($record['field_sources']['latitude']??[] as $source) {
+        if(is_string($source)&&str_starts_with($source,'https://')
+           &&in_array(parse_url($source,PHP_URL_HOST),['www.google.com','google.com','maps.google.com','www.google.cz','maps.google.cz','google.cz'],true)) {
+            $googleMap=$source;break;
+        }
+    }
     $sections=['history'=>'crown','story'=>'history','highlights'=>'castle'];
     ?>
     <div class="stonio-previews">
@@ -116,7 +123,7 @@ function stonio_preview(array $record,array $job,string $id,?array $previous=nul
               <?php if(!empty($record['trivia'])):?><div class="st-info st-trivia"><span class="st-icon"><?=stonio_icon('bulb')?></span><div><h5>Věděli jste?</h5><p><?=esc($record['trivia'])?></p></div></div><?php endif;?>
               <?php $place=array_filter([$record['municipality']??'',$record['region']??'',$record['country']??'']);if($place):?>
               <div class="st-location"><span class="st-icon"><?=stonio_icon('pin')?></span><div><?=esc(implode(' · ',$place))?></div></div><?php endif;?>
-              <?php if($lat!=='—'&&$lon!=='—'):?><div class="st-location"><span class="st-icon"><?=stonio_icon('map')?></span><div><b>GPS: <?=esc($lat)?>, <?=esc($lon)?></b><small>Poloha hradu</small></div></div><?php endif;?>
+              <?php if($lat!=='—'&&$lon!=='—'):?><div class="st-location"><span class="st-icon"><?=stonio_icon('map')?></span><div><b>GPS: <?=esc($lat)?>, <?=esc($lon)?></b><small>Poloha hradu<?php if($googleMap):?> · <a href="<?=esc($googleMap)?>">Google Maps</a><?php endif;?></small></div></div><?php endif;?>
             </div>
             <div class="st-foot"><div class="st-rule"><i></i></div><div class="st-collection">SBÍRKA HRADY A ZÁMKY</div><p>Skutečný kámen s laserovým gravírováním</p>
               <div class="st-buy" aria-label="Neaktivní náhled tlačítka koupit"><?=stonio_icon('bag')?> Koupit kámen <span>›</span></div><small>Přejít do obchodu</small>

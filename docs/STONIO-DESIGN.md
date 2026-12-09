@@ -13,3 +13,7 @@ Ověření proběhlo offline. Prošlo 32 scénářů PHP a dva cílené testy Py
 ## Následné upřesnění automatického dokončení
 
 Uživatel požaduje automatické dohledávání a následně kartu z ověřeného obsahu i tehdy, když některý volitelný údaj nelze doložit. Aktuální Studio proto přijímá `complete` a `with_omissions`. Každé vynechané pole musí mít důvod, počet kol a nesmí současně obsahovat publikovaný text. Karta s výjimkami nemá prázdné oddíly ani prázdnou GPS. Neověřený pracovní stav zůstává oddělený a není úspěšnou zakázkou. Běžné vytvoření karty nevyžaduje ruční Pokračovat. Pokročilé opakování jednotlivého kroku zůstává volitelné. Lidské, grafické a výrobní brány se zachovávají.
+
+## GPS přes prohlížeč
+
+Worker čte ověřený pojmenovaný bod Google Maps přes izolovaný prohlížeč a ukládá důkaz soukromě. Studio zobrazuje zdrojový odkaz u GPS a podrobnosti v „Zdroj a kontrola GPS · mapový prohlížeč“. GPS krok nemá Places API ani další modelové volání; v přehledu není vykazován jako placené hledání. Textová AI kontrola celého záznamu zůstává placená podle rozpočtu. Nové instalační chyby prohlížeče mají české vysvětlení. Přihlášení, token, soukromé cesty a ostatní aplikace se nemění. Nasazení zůstává ruční.

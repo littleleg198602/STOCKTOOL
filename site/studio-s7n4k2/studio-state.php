@@ -80,6 +80,15 @@ function studio_short(mixed $value): string {
 
 function studio_error_text(?string $code): string {
     return [
+        'gps_browser_package_missing' => 'GPS prohlížeč vyžaduje aktualizaci závislostí workeru: pip install -r requirements.txt.',
+        'gps_browser_configuration' => 'Nastavení GPS prohlížeče není platné. Podporováno je msedge, chrome nebo chromium.',
+        'gps_browser_start_failed' => 'GPS prohlížeč nelze spustit. Na Windows použijte Edge nebo Chrome; pro Chromium spusťte python -m playwright install chromium.',
+        'gps_browser_blocked' => 'Mapa vyžaduje ověření člověkem nebo odmítla automatické dotazy. Automatické pokusy jsou na 24 hodin zastavené.',
+        'gps_browser_identity' => 'Nalezený bod nebo jeho obec neodpovídá požadovanému hradu.',
+        'gps_browser_ambiguous' => 'Mapa nabídla více stejnojmenných objektů. GPS nebyla vybrána odhadem.',
+        'gps_browser_no_result' => 'Mapa nevrátila ověřitelný objekt hradu.',
+        'gps_browser_timeout' => 'Mapa v časovém limitu neposkytla ověřitelný bod hradu.',
+        'gps_browser_unavailable' => 'Mapu se z workeru nepodařilo načíst. Uložené důkazy zůstávají zachované.',
         'budget_configuration_required' => 'Pro zvolený model chybí sazby nebo je rozpočet vypnutý.',
         'project_budget_exhausted' => 'Celkový rozpočet projektu nedovoluje další placený krok.',
         'budget_exhausted' => 'Úloha dosáhla limitu nákladů nebo počtu volání.',

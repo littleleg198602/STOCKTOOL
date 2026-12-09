@@ -233,6 +233,8 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <li><?=esc(is_array($issue)?(($issue['field']??'').' · '.($issue['reason']??'')):$issue)?></li><?php endforeach;?></ul><?php endif;?>
 <?php if(!empty($r['source_diagnostics'])):?><details><summary>Diagnostika ověřování zdrojů</summary>
 <pre><?=esc(json_encode($r['source_diagnostics'],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT|JSON_INVALID_UTF8_SUBSTITUTE))?></pre></details><?php endif;?>
+<?php if(!empty($r['gps_diagnostics'])):?><details><summary>Zdroj a kontrola GPS · mapový prohlížeč</summary>
+<pre><?=esc(json_encode($r['gps_diagnostics'],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT|JSON_INVALID_UTF8_SUBSTITUTE))?></pre></details><?php endif;?>
 <?php if(!empty($r['evidence'])):?><details><summary>Důkazy podle polí (<?=count($r['evidence'])?>)</summary>
 <ul><?php foreach($r['evidence'] as $item):?><li><strong><?=esc($item['field']??'')?> · <?=esc($item['evidence_id']??'')?></strong>
 <?=esc($item['excerpt']??'')?> <?php if(str_starts_with((string)($item['url']??''),'https://')):?>
