@@ -1,5 +1,14 @@
-# STONIO – private studio
+# Soukromé STONIO Studio v0.3
 
-Deploy site/ with the existing manual deployment. Do not link the studio from the public catalog. URL: https://stocktool.eu/test/studio-s7n4k2/ (the repository is public; the URL is not a security boundary).
+Modul je v `site/studio-s7n4k2/` a používá přihlášení heslem, oddělený token workeru, HTTPS, ochranu CSRF a privátní úložiště mimo www. Ponechte stávající `stonio/config.php`, `state.json` a obrazové soubory v původním privátním adresáři. Generátor konfigurace pro novou instalaci je `php scripts/stonio-config.php`.
 
-Generate separate secrets with PHP CLI: `php scripts/stonio-config.php` on a trusted machine, outside the Git checkout. Upload generated stonio-config.php as /stocktool.eu/stocktool-private/stonio/config.php, outside www. Keep the directory writable by PHP and inaccessible publicly. Never commit or share the generated file, password or token. HTTPS is required; if host TLS detection differs, fix trusted server configuration, do not disable HTTPS enforcement. Before configuring, the studio fails closed (503). Session cookie scoped to studio; password is hashed, login rate-limited per IP. Worker uses independent token. State and image assets are private; JSON export includes human-approved records only. Review of artwork for manufacture is still separate. This pilot uses manual refresh and job-level status only, not per-agent monitoring or live billing. Do not automatically retry stuck jobs: cancellation cannot abort a running API call. Worker configuration is in private STONIO repo. No deployment or paid execution triggered by this commit.
+Aktualizaci připravte současně s Python workerem v0.3. Starý worker má před výměnou dokončit úlohy a doručení. Nový worker se Studiem používají protokol 3 a trvalou identitu workeru. Modul lze nasadit ručně přes dosavadní zabezpečený postup pro StockTool. Workflow nasazení se spouští výhradně ručně. Ostatní moduly nevyžadují změny.
+
+## Ovládání
+
+- Nová úloha může pokračovat z uložených kroků. Každý archivovaný výsledek nabízí cílenou opravu nebo jeden samostatný krok. Pracuje se s aktuálním stavem zvoleného hradu ve workeru.
+- Živá sekce ukazuje čas posledního kontaktu, kroky agentů, stav obnovy, tokeny, rezervace a dostupné odhady ceny. U nedostupné spotřeby zobrazí chybějící odhad.
+- AI kontrola pouze otevře lidské posouzení. Text, grafika a rytina pro výrobu mají samostatná tlačítka. Výrobní export vyžaduje všechna tři lidská rozhodnutí a oba ověřené soubory. Starší schválené záznamy zůstávají v exportu schváleného textu.
+- Zrušením se uzavře lease. Volání, které poskytovatel právě zpracovává, může doběhnout. Další placené volání vyžaduje čerstvé potvrzení vlastnictví.
+
+Offline kontrola je `php tests/stonio_studio_test.php` a `node --check site/studio-s7n4k2/studio.js`. Je také součástí GitHub Actions pro změny modulu Studio.

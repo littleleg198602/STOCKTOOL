@@ -1,0 +1,87 @@
+'use strict';
+
+const stages = {
+  research: 'Rešerše', draft: 'Historik', review: 'Kontrolor',
+  art: 'Grafické zadání', motif: 'Obrazový model', render: 'Vykreslení',
+  delivery: 'Doručení', export: 'Databáze',
+};
+const stepStates = {
+  checking: 'Čeká na ověření', running: 'Běží', done: 'Hotovo', reused: 'Použit uložený výsledek',
+  blocked: 'Zastaveno', failed: 'Chyba', invalid: 'Neplatný výstup', uncertain: 'Nejasný stav volání',
+};
+const jobStates = {
+  queued: 'Ve frontě', running: 'Běží', review: 'Po AI kontrole', needs_review: 'K opravě',
+  approved: 'Text schválen', error: 'Chyba', rejected: 'Vráceno', cancelled: 'Zrušeno',
+};
+const amounts = new Intl.NumberFormat('cs-CZ', {
+  style: 'currency', currency: 'USD', maximumFractionDigits: 6,
+});
+const timestamp = value => value ? new Date(value).toLocaleString('cs-CZ') : 'zatím bez kontaktu';
+const articles = [...document.querySelectorAll('[data-job]')];
+const liveQuery = new URLSearchParams(location.search);
+liveQuery.set('live', '1');
+
+function row(container, parts) {
+  const item = document.createElement('li');
+  item.textContent = parts.filter(Boolean).join(' · ');
+  container.append(item);
+}
+
+function update(article, live) {
+  article.querySelector('[data-job-state]').textContent = jobStates[live.status] || live.status;
+  article.querySelector('[data-heartbeat]').textContent = live.stale
+    ? 'Worker se odmlčel. Čeká se na obnovení původního workeru.'
+    : live.heartbeat ? 'Kontakt workeru ' + timestamp(live.heartbeat) : '';
+  article.querySelector('[data-result]').hidden = article.dataset.status === live.status
+    || ['queued', 'running'].includes(live.status);
+  const progress = document.createElement('ul');
+  for (const [stage, event] of Object.entries(live.progress)) {
+    row(progress, [stages[stage], stepStates[event.state], 'kolo ' + event.attempt, event.error]);
+  }
+  article.querySelector('[data-progress]').replaceChildren(progress.childElementCount ? progress : '');
+  const usage = document.createElement('ul');
+  for (const entry of live.usage) {
+    const tokens = entry.usage;
+    row(usage, [
+      stages[entry.stage], entry.model, stepStates[entry.state],
+      tokens.input_tokens == null ? '' : 'vstup ' + tokens.input_tokens,
+      tokens.output_tokens == null ? '' : 'výstup ' + tokens.output_tokens,
+      tokens.web_calls == null ? '' : 'hledání ' + tokens.web_calls,
+      entry.reserved_usd == null ? '' : 'rezervace ' + amounts.format(entry.reserved_usd),
+      entry.estimated_usd == null ? 'cena nedostupná' : 'odhad ' + amounts.format(entry.estimated_usd),
+    ]);
+  }
+  const header = document.createElement('p');
+  const reserved = live.usage.reduce((sum, entry) => sum + (entry.reserved_usd || 0), 0);
+  const estimated = live.usage.reduce((sum, entry) => sum + (entry.estimated_usd || 0), 0);
+  const unknown = live.usage.filter(entry => entry.estimated_usd == null).length;
+  header.textContent = 'API · rezervováno ' + amounts.format(reserved)
+    + ' · odhad známých volání ' + amounts.format(estimated)
+    + (unknown ? ' · cena nedostupná u ' + unknown : '');
+  const box = article.querySelector('[data-usage]');
+  box.replaceChildren(...(usage.childElementCount ? [header, usage] : []));
+}
+
+async function refresh() {
+  const status = document.getElementById('poll-status');
+  try {
+    const response = await fetch('?' + liveQuery, { cache: 'no-store', credentials: 'same-origin' });
+    if (response.status === 401) {
+      status.textContent = 'Přihlášení vypršelo. Obnov stránku.';
+      return;
+    }
+    if (!response.ok) throw new Error('live');
+    const data = await response.json();
+    document.getElementById('worker-state').textContent = 'Poslední kontakt ' + timestamp(data.worker_seen);
+    for (const article of articles) {
+      const job = data.jobs[article.dataset.job];
+      if (job) update(article, job);
+    }
+    status.textContent = '';
+  } catch {
+    status.textContent = 'Živý stav není dostupný. Spojení se zkusí znovu.';
+  }
+  window.setTimeout(refresh, 5000);
+}
+
+refresh();

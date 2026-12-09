@@ -6,7 +6,8 @@ header('X-Robots-Tag: noindex, nofollow, noarchive');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('X-Frame-Options: DENY');
-header("Content-Security-Policy: default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+$scriptNonce = base64_encode(random_bytes(18));
+header("Content-Security-Policy: default-src 'self'; script-src 'nonce-{$scriptNonce}'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 function reply(int $status,array $body): never { http_response_code($status);header('Content-Type: application/json; charset=utf-8');echo json_encode($body,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);exit; }
 function esc(mixed $v): string {return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function utc(): string {return gmdate('c');}
@@ -20,17 +21,29 @@ $dir=$private.'/sessions';
 if (!is_dir($dir)&&!mkdir($dir,0700,true)&&!is_dir($dir)) {http_response_code(503);exit;}
 $pilot=json_decode(file_get_contents(__DIR__.'/pilot.json'),true,512,JSON_THROW_ON_ERROR);
 $items=array_column($pilot,null,'id');
-function state(callable $fn): mixed {
- global $private,$items;
- $f=fopen($private.'/state.lock','c+');if(!$f||!flock($f,LOCK_EX))reply(503,['error'=>'storage']);
- try {
-  $p=$private.'/state.json';
-  $s=is_file($p)?json_decode(file_get_contents($p),true,512,JSON_THROW_ON_ERROR):['jobs'=>[],'worker_seen'=>null,'attempts'=>[]];
-  $out=$fn($s);
-  $tmp=tempnam($private,'state-');if($tmp===false)throw new RuntimeException('storage');
-  if(file_put_contents($tmp,json_encode($s,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR))===false||!rename($tmp,$p)){@unlink($tmp);throw new RuntimeException('storage');}
-  return $out;
- }finally{flock($f,LOCK_UN);fclose($f);}
+require_once __DIR__.'/studio-state.php';
+
+function state(callable $fn, bool $write = true): mixed {
+    global $private;
+    $lock = fopen($private.'/state.lock', 'c+');
+    if (!$lock || !flock($lock, $write ? LOCK_EX : LOCK_SH)) {
+        reply(503, ['error' => 'storage']);
+    }
+    try {
+        $path = $private.'/state.json';
+        $s = is_file($path) ? json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR)
+            : ['jobs' => [], 'worker_seen' => null, 'attempts' => []];
+        $out = $fn($s);
+        if ($write) {
+            studio_atomic($path, json_encode($s, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        }
+        return $out;
+    } catch (RuntimeException | JsonException $error) {
+        reply(503, ['error' => 'storage']);
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
 }
 function csrf(): void {if(!hash_equals($_SESSION['csrf']??'invalid', (string)($_POST['csrf']??'')))reply(403,['error'=>'csrf']);}
 function input_json(): array {
@@ -38,26 +51,14 @@ function input_json(): array {
  $raw=file_get_contents('php://input',false,null,0,12000001);if(strlen($raw)>12000000)reply(413,['error'=>'too_large']);
  $v=json_decode($raw,true);if(!is_array($v))reply(400,['error'=>'json']);return $v;
 }
-if(isset($_GET['worker'])){
- if(($_SERVER['REQUEST_METHOD']??'')!=='POST')reply(405,['error'=>'method']);
- if(!hash_equals($c['worker_token'],(string)($_SERVER['HTTP_X_STONIO_TOKEN']??'')))reply(401,['error'=>'auth']);
- $in=input_json();$action=$in['action']??'';
- if($action==='claim'){
-  $result=state(function(&$s)use($items){$s['worker_seen']=utc();foreach($s['jobs'] as $id=>&$j){if($j['status']==='queued'){$j['status']='running';$j['started']=utc();$j['lease']=bin2hex(random_bytes(24));return ['job'=>['id'=>$id,'item'=>$items[$j['castle']],'images'=>$j['images'],'lease'=>$j['lease']]];}}return ['job'=>null];});
-  reply(200,$result);
- }
- if($action==='finish'){
-  $id=(string)($in['id']??'');$lease=(string)($in['lease']??'');
-  $ok=state(function(&$s)use($id,$lease,$in,$private){$s['worker_seen']=utc();$j=&$s['jobs'][$id];if(!is_array($j)||($j['status']??'')!=='running'||!hash_equals($j['lease'],$lease))return false;
-   $record=$in['record']??null;$error=$in['error']??null;
-   if(is_array($record)&&($record['id']??'')===$j['castle']){
-    $j['record']=$record;$j['status']=($record['status']??'')==='ai_reviewed'?'review':'needs_review';
-    foreach(['stone','engraving'] as $asset){if(!isset($in[$asset]))continue;$bytes=base64_decode((string)$in[$asset],true);if($bytes===false||strlen($bytes)>4000000||!str_starts_with($bytes,"\x89PNG\r\n\x1a\n"))continue;$file=$private.'/'.$id.'-'.$asset.'.png';if(file_put_contents($file,$bytes)!==false)$j['assets'][$asset]=true;}
-   }else{$j['status']='error';$j['error']=substr((string)($error??'Invalid result'),0,200);}
-   $j['finished']=utc();unset($j['lease']);return true;});
-  reply($ok?200:409,['ok'=>$ok]);
- }
- reply(400,['error'=>'action']);
+if (isset($_GET['worker'])) {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') reply(405, ['error' => 'method']);
+    if (!hash_equals($c['worker_token'], (string)($_SERVER['HTTP_X_STONIO_TOKEN'] ?? ''))) {
+        reply(401, ['error' => 'auth']);
+    }
+    $in = input_json();
+    [$code, $body] = state(fn(array &$s) => studio_worker($s, $in, $items, $private, time()));
+    reply($code, $body);
 }
 ini_set('session.use_strict_mode','1');ini_set('session.use_only_cookies','1');ini_set('session.gc_maxlifetime','28800');
 session_save_path($dir);session_name('STONIO_STUDIO');
@@ -65,7 +66,10 @@ session_set_cookie_params(['lifetime'=>0,'path'=>rtrim(dirname($_SERVER['SCRIPT_
 session_start();
 $_SESSION['csrf']??=bin2hex(random_bytes(32));
 $authorized=($_SESSION['authorized']??false)===true&&($_SESSION['until']??0)>time()&&hash_equals(hash('sha256',$c['password_hash']),$_SESSION['config_hash']??'');
-$action=$_POST['action']??'';$message='';
+$page = max(1, min(100000, (int)($_GET['page'] ?? 1)));
+$pageSize = 24;
+$action=$_POST['action']??'';$message=$_SESSION['flash']??'';
+unset($_SESSION['flash']);
 if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
  csrf();
  if($action==='login'){
@@ -77,24 +81,84 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
   $message='Přihlášení se nezdařilo. Po pěti pokusech vyčkej 15 minut.';
  }elseif($authorized){
   if($action==='logout'){$_SESSION=[];session_destroy();header('Location: ./',true,303);exit;}
-  if($action==='queue'){
-   $id=(string)($_POST['castle']??'');if(!isset($items[$id]))reply(422,['error'=>'castle']);
-   state(function(&$s)use($id){foreach($s['jobs'] as $j){if($j['castle']===$id&&in_array($j['status'],['queued','running'],true))return;}$s['jobs'][bin2hex(random_bytes(12))]=['castle'=>$id,'status'=>'queued','images'=>isset($_POST['images']),'created'=>utc()];});
-  }elseif(in_array($action,['approve','reject','abandon'],true)){
-   $id=(string)($_POST['job']??'');state(function(&$s)use($id,$action){if(!isset($s['jobs'][$id]))return;$j=&$s['jobs'][$id];if($action==='approve'&&$j['status']==='review'){$j['status']='approved';$j['record']['human_reviewed']=true;}elseif($action==='reject'&&in_array($j['status'],['review','needs_review'],true)){$j['status']='rejected';}elseif($action==='abandon'&&in_array($j['status'],['queued','running'],true)){$j['status']='cancelled';unset($j['lease']);}});
+  if ($action === 'queue' || $action === 'retry') {
+      $mode = (string)($_POST['mode'] ?? 'resume');
+      $parent = (string)($_POST['job'] ?? '');
+      if (!in_array($mode, STONIO_MODES, true)) reply(422, ['error' => 'mode']);
+      $queued = state(function (array &$s) use ($action, $mode, $parent, $items) {
+          $old = $action === 'retry' ? ($s['jobs'][$parent] ?? null) : null;
+          if ($action === 'retry' && !$old) return false;
+          $castle = $old['castle'] ?? (string)($_POST['castle'] ?? '');
+          if (!isset($items[$castle])) return false;
+          $images = in_array($mode, ['resume', 'repair'], true) && isset($_POST['images']);
+          return studio_queue($s, $castle, $mode, $images, $old ? $parent : null, time());
+      });
+      $_SESSION['flash'] = $queued ? 'Úloha byla zařazena.' : 'Pro tento hrad už běží nebo čeká úloha.';
+  } elseif (in_array($action, ['approve', 'approve_art', 'approve_production', 'reject', 'abandon'], true)) {
+      $id = (string)($_POST['job'] ?? '');
+      $changed = state(function (array &$s) use ($id, $action) {
+          if (!isset($s['jobs'][$id])) return false;
+          $job = &$s['jobs'][$id];
+          if (in_array($action, ['approve', 'approve_art', 'approve_production'], true)) {
+              return studio_apply_approval($job, $action, time());
+          }
+          if ($action === 'reject' && in_array($job['status'], ['review', 'needs_review', 'approved'], true)) {
+              $job['status'] = 'rejected';
+              return true;
+          }
+          if ($action === 'abandon' && in_array($job['status'], ['queued', 'running'], true)) {
+              $job['status'] = 'cancelled';
+              $job['finished'] = utc();
+              if (isset($job['lease'])) $job['cancelled_lease'] = hash('sha256', $job['lease']);
+              unset($job['lease'], $job['lease_until']);
+              return true;
+          }
+          return false;
+      });
+      $_SESSION['flash'] = $changed ? 'Změna byla uložena.' : 'Stav úlohy tuto akci nepovoluje.';
   }
   header('Location: ./',true,303);exit;
  }else reply(401,['error'=>'auth']);
 }
-if(isset($_GET['asset'])){
- if(!$authorized)reply(401,['error'=>'auth']);
- $id=(string)($_GET['job']??'');$asset=(string)$_GET['asset'];
- if(!preg_match('/^[a-f0-9]{24}$/D',$id)||!in_array($asset,['stone','engraving'],true))reply(404,['error'=>'asset']);
- $p=$private.'/'.$id.'-'.$asset.'.png';if(!is_file($p))reply(404,['error'=>'asset']);header('Content-Type: image/png');readfile($p);exit;
+if (isset($_GET['live'])) {
+    if (!$authorized) reply(401, ['error' => 'auth']);
+    session_write_close();
+    reply(200, state(function (array &$s) use ($page, $pageSize) {
+        $jobs = [];
+        $visible = array_slice(array_reverse($s['jobs'], true), ($page - 1) * $pageSize, $pageSize, true);
+        foreach ($visible as $id => $j) {
+            $jobs[$id] = [
+                'status' => $j['status'], 'heartbeat' => $j['heartbeat'] ?? null,
+                'stale' => $j['status'] === 'running' && ($j['lease_until'] ?? 0) < time(),
+                'progress' => $j['progress'] ?? [], 'usage' => $j['usage'] ?? [],
+            ];
+        }
+        return ['jobs' => $jobs, 'worker_seen' => $s['worker_seen']];
+    }, false));
 }
-if($authorized&&isset($_GET['export'])){
- $records=state(function(&$s){$r=[];foreach($s['jobs'] as $j)if($j['status']==='approved')$r[$j['castle']]=$j['record'];return array_values($r);});
- header('Content-Type: application/json; charset=utf-8');header('Content-Disposition: attachment; filename="stonio-approved.json"');echo json_encode($records,JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT);exit;
+if (isset($_GET['asset'])) {
+    if (!$authorized) reply(401, ['error' => 'auth']);
+    $id = (string)($_GET['job'] ?? '');
+    $asset = (string)$_GET['asset'];
+    if (!studio_key($id, 24) || !in_array($asset, STONIO_ASSETS, true)
+        || !state(fn(array &$s) => !empty($s['jobs'][$id]['assets'][$asset]), false)) {
+        reply(404, ['error' => 'asset']);
+    }
+    $path = $private.'/'.$id.'-'.$asset.'.png';
+    if (!is_file($path)) reply(404, ['error' => 'asset']);
+    header('Content-Type: image/png');
+    readfile($path);
+    exit;
+}
+if (isset($_GET['export'])) {
+    if (!$authorized) reply(401, ['error' => 'auth']);
+    $kind = $_GET['export'] === 'release' ? 'release' : 'human';
+    $records = state(fn(array &$s) => studio_export($s, $kind), false);
+    $filename = $kind === 'release' ? 'stonio-release-ready.json' : 'stonio-approved.json';
+    header('Content-Type: application/json; charset=utf-8');
+    header('Content-Disposition: attachment; filename="'.$filename.'"');
+    echo json_encode($records, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+    exit;
 }
 require_once __DIR__.'/card-preview.php';
 $csrf=esc($_SESSION['csrf']);
@@ -104,14 +168,92 @@ function formstart(string $action): string {global $csrf;return '<form method="p
 <main><header><span>STONIO / PRIVATE WORKSPACE</span><h1>Agent Studio</h1><p>Hrady České republiky · tvorba sběratelských kamenů</p></header>
 <?php if(!$authorized): ?><section class="login"><h2>Přihlášení</h2><p><?=esc($message)?></p><?=formstart('login')?><label>Heslo STONIO<input type="password" name="password" autocomplete="current-password" required></label><button>Přihlásit se</button></form></section>
 <?php else:
-$s=state(fn(&$s)=>$s);$jobs=array_reverse($s['jobs'],true);$counts=array_count_values(array_column($jobs,'status'));$online=$s['worker_seen']&&strtotime($s['worker_seen'])>time()-120;
+$s = state(fn(array &$s) => $s, false);
+$jobs = array_slice(array_reverse($s['jobs'], true), ($page - 1) * $pageSize, $pageSize, true);
+$pageCount = (int)ceil(count($s['jobs']) / $pageSize);
+$counts = array_count_values(array_column($s['jobs'], 'status'));
+$labels = ['resume'=>'Pokračovat', 'repair'=>'Opravit výtky', 'research'=>'Rešerše', 'draft'=>'Historik',
+           'review'=>'AI kontrola', 'art'=>'Grafické zadání', 'motif'=>'Motiv a náhledy', 'render'=>'Vykreslení z motivu'];
+$states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontrole', 'needs_review'=>'K opravě',
+           'approved'=>'Text schválen', 'error'=>'Chyba', 'rejected'=>'Vráceno', 'cancelled'=>'Zrušeno'];
 ?>
-<nav><a href="./">Obnovit stav</a><a href="?export=1">Export schválených dat</a><?=formstart('logout')?><button>Odhlásit</button></form></nav>
-<div class="metrics"><?php foreach(['Kandidáti'=>count($pilot),'Ve frontě'=>$counts['queued']??0,'Běží'=>$counts['running']??0,'Ke kontrole'=>($counts['review']??0)+($counts['needs_review']??0),'Schváleno'=>$counts['approved']??0] as $k=>$v):?><div><small><?=esc($k)?></small><strong><?=$v?></strong></div><?php endforeach;?></div>
-<section><h2>Server agentů</h2><p><?= $online?'● Server se nedávno ozval':'○ Bez nedávného kontaktu'?> · poslední kontakt: <?=esc($s['worker_seen']??'nikdy')?></p><p>Research → Historian → Quality → Art Director → Cards → Database. Jednotlivé kroky a ceny API zatím nejsou sledovány živě.</p></section>
-<section><h2>Nová úloha</h2><?=formstart('queue')?><label>Hrad<select name="castle"><?php foreach($pilot as $i):?><option value="<?=esc($i['id'])?>"><?=esc($i['name'])?></option><?php endforeach;?></select></label><label class="check"><input type="checkbox" name="images" value="1"> Včetně grafiky (placené API)</label><button>Zařadit do fronty</button></form><small>Spuštění proběhne po připojení workeru. Zrušení běžící úlohy neukončuje již zahájené volání API.</small></section>
-<section><h2>Úlohy a kontrola</h2><?php if(!$jobs):?><p>Zatím žádná úloha.</p><?php endif; foreach($jobs as $id=>$j):?><article><h3><?=esc($items[$j['castle']]['name']??$j['castle'])?> <small><?=esc($j['status'])?></small></h3><p><?=esc($j['created'])?> · <?= $j['images']?'text + grafika':'pouze text'?></p>
-<?php if(isset($j['record'])):$r=$j['record'];stonio_preview($r,$j,(string)$id);?><div class="gallery"><?php foreach(['stone','engraving'] as $asset):if(!empty($j['assets'][$asset])):?><figure><img alt="<?=esc($asset)?>" src="?job=<?=esc($id)?>&amp;asset=<?=esc($asset)?>"><figcaption><?= $asset==='stone'?'Kámen':'Koncept gravírování'?></figcaption></figure><?php endif;endforeach;?></div><h4><?=esc($r['subtitle']??'')?></h4><?php foreach(['history','story','highlights'] as $field):?><p><b><?=esc($r[$field]['heading']??'')?></b> <?=esc($r[$field]['text']??'')?></p><?php endforeach;?><p><?=esc($r['trivia']??'')?></p><p><?=esc($r['latitude']??'')?>, <?=esc($r['longitude']??'')?></p><details><summary>Úplný záznam a zdroje</summary><pre><?=esc(json_encode($r,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE))?></pre></details><?php endif;?>
-<?php if(isset($j['error'])):?><p><?=esc($j['error'])?></p><?php endif;?>
-<div class="actions"><?php foreach(['approve'=>'Schválit data','reject'=>'Vrátit k opravě','abandon'=>'Zrušit úlohu'] as $a=>$label):if(($a==='approve'&&$j['status']==='review')||($a==='reject'&&in_array($j['status'],['review','needs_review'],true))||($a==='abandon'&&in_array($j['status'],['queued','running'],true))):?><?=formstart($a)?><input type="hidden" name="job" value="<?=esc($id)?>"><button><?=esc($label)?></button></form><?php endif;endforeach;?></div></article><?php endforeach;?></section>
+<script src="studio.js" nonce="<?=esc($scriptNonce)?>" defer></script>
+<nav><a href="./">Obnovit výsledky</a><a href="?export=1">Export schváleného textu</a>
+<a href="?export=release">Výrobní export</a><?=formstart('logout')?><button>Odhlásit</button></form></nav>
+<?php if($message):?><p role="status"><?=esc($message)?></p><?php endif;?>
+<div class="metrics"><?php foreach(['Kandidáti'=>count($pilot),'Ve frontě'=>$counts['queued']??0,
+    'Běží'=>$counts['running']??0,'Ke kontrole'=>($counts['review']??0)+($counts['needs_review']??0),
+    'Výrobně schváleno'=>count(studio_export($s, 'release'))] as $k=>$v):?>
+    <div><small><?=esc($k)?></small><strong><?=$v?></strong></div><?php endforeach;?></div>
+<section><h2>Server agentů</h2><p id="worker-state">Poslední kontakt: <?=esc($s['worker_seen']??'nikdy')?></p>
+<p id="poll-status" role="status"></p></section>
+<section><h2>Nová úloha</h2><?=formstart('queue')?>
+<label>Hrad<select name="castle"><?php foreach($pilot as $i):?>
+<option value="<?=esc($i['id'])?>"><?=esc($i['name'])?></option><?php endforeach;?></select></label>
+<label class="check"><input type="checkbox" name="images" value="1"> Včetně grafiky</label>
+<button>Zařadit do fronty</button></form>
+<small>Nové placené kroky podléhají rozpočtu workeru. Zrušení zastaví další kroky po právě probíhajícím volání.</small>
+</section>
+<section><h2>Úlohy a kontrola</h2>
+<?php if($pageCount>1):?><nav aria-label="Strany úloh">
+<?php if($page>1):?><a href="?page=<?=$page-1?>">Předchozí</a><?php endif;?>
+<span>Strana <?=$page?> z <?=$pageCount?></span>
+<?php if($page<$pageCount):?><a href="?page=<?=$page+1?>">Další</a><?php endif;?>
+</nav><?php endif;?>
+<?php if(!$jobs):?><p>Zatím žádná úloha.</p><?php endif; foreach($jobs as $id=>$j):
+    $r = $j['record'] ?? null;
+    $active = in_array($j['status'], ['queued', 'running'], true);
+    $fresh = ($r['schema_version'] ?? '') === '0.3.0';
+    $hasArt = studio_art_valid($j);
+    $human = ($r['human_reviewed'] ?? false) === true;
+    $art = ($r['art_reviewed'] ?? false) === true;
+    $production = ($r['engraving_production_ready'] ?? false) === true;
+?>
+<article id="job-<?=esc($id)?>" data-job="<?=esc($id)?>" data-status="<?=esc($j['status'])?>">
+<h3><?=esc($items[$j['castle']]['name']??$j['castle'])?> <small data-job-state><?=esc($states[$j['status']]??$j['status'])?></small></h3>
+<p><?=esc($j['created'])?> · <?=esc($labels[$j['mode']??'resume'])?><?=!empty($j['images'])?' · s grafikou':''?></p>
+<p data-heartbeat></p><div data-progress></div><div data-usage></div>
+<a data-result hidden href="?page=<?=$page?>#job-<?=esc($id)?>">Načíst dokončený výsledek</a>
+<?php if(is_array($r)):?>
+<div class="gates"><span>AI <?=($r['status']??'')==='ai_reviewed'?'✓':'čeká'?></span>
+<span>Text <?= $human?'✓':'čeká'?></span><span>Grafika <?= $art?'✓':'čeká'?></span>
+<span>Výroba <?= $production?'✓':'čeká'?></span><?php if(!$fresh):?><span>Archiv v0.2</span><?php endif;?></div>
+<?php stonio_preview($r,$j,(string)$id);?>
+<div class="gallery"><?php foreach(STONIO_ASSETS as $asset):if(!empty($j['assets'][$asset])):?>
+<figure><img alt="<?=esc($asset)?>" src="?job=<?=esc($id)?>&amp;asset=<?=esc($asset)?>">
+<figcaption><?=$asset==='stone'?'Kámen':'Koncept gravírování'?></figcaption></figure>
+<?php endif;endforeach;?></div>
+<?php $ref=$r['art_brief']['reference']??null;if(is_array($ref) && str_starts_with((string)($ref['source']??''),'https://')):?>
+<p>Referenční snímek: <?=esc($ref['author']??'')?> · <?=esc($ref['license']??'')?> ·
+<a href="<?=esc($ref['source'])?>">Fotografie a podmínky použití</a></p><?php endif;?>
+<?php if(!empty($r['review_issues'])):?><ul><?php foreach($r['review_issues'] as $issue):?>
+<li><?=esc(is_array($issue)?(($issue['field']??'').' · '.($issue['reason']??'')):$issue)?></li><?php endforeach;?></ul><?php endif;?>
+<?php if(!empty($r['evidence'])):?><details><summary>Důkazy podle polí (<?=count($r['evidence'])?>)</summary>
+<ul><?php foreach($r['evidence'] as $item):?><li><strong><?=esc($item['field']??'')?> · <?=esc($item['evidence_id']??'')?></strong>
+<?=esc($item['excerpt']??'')?> <?php if(str_starts_with((string)($item['url']??''),'https://')):?>
+<a href="<?=esc($item['url'])?>"><?=esc($item['publisher']??'Zdroj')?></a><?php endif;?></li><?php endforeach;?></ul></details><?php endif;?>
+<details><summary>Úplný záznam a zdroje</summary><pre><?=esc(json_encode($r,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE))?></pre></details>
+<?php endif;?>
+<?php if(isset($j['error'])):$err=$j['error'];?><p class="job-error"><?=esc(is_array($err)
+    ?(($err['stage']??'worker').' · '.($err['code']??'').' · '.(!empty($err['retryable'])?'přechodná chyba':'vyžaduje kontrolu')):$err)?></p><?php endif;?>
+<?php if(!empty($j['asset_manifest'])):?><p>Grafika <?php foreach($j['asset_manifest'] as $key=>$asset):?>
+<span class="asset-state"><?=esc($key)?> · <?=esc($asset['status']??'')?></span><?php endforeach;?></p><?php endif;?>
+<div class="actions">
+<?php $buttons = [
+    'approve'=>[$j['status']==='review'&&!$human,'Schválit text'],
+    'approve_art'=>[$hasArt&&!$art&&in_array($j['status'],['review','approved'],true),'Schválit grafiku'],
+    'approve_production'=>[$hasArt&&$art&&$human&&!$production&&$j['status']==='approved','Schválit rytinu pro výrobu'],
+    'reject'=>[in_array($j['status'],['review','needs_review','approved'],true),'Vrátit k opravě'],
+    'abandon'=>[$active,'Zrušit úlohu'],
+]; foreach($buttons as $action=>[$show,$label]):if($show):?>
+<?=formstart($action)?><input type="hidden" name="job" value="<?=esc($id)?>"><button><?=esc($label)?></button></form>
+<?php endif;endforeach;?>
+</div>
+<?php if(!$active):?><details><summary>Pokračovat nebo spustit jeden krok</summary><?=formstart('retry')?>
+<input type="hidden" name="job" value="<?=esc($id)?>">
+<label>Krok<select name="mode"><?php foreach($labels as $key=>$label):?>
+<option value="<?=esc($key)?>"><?=esc($label)?></option><?php endforeach;?></select></label>
+<label class="check"><input type="checkbox" name="images" value="1" <?=!empty($j['images'])?'checked':''?>> Včetně grafiky při pokračování nebo opravě</label>
+<button>Zařadit krok</button></form><small>Spuštění konkrétního kroku může znovu čerpat rozpočet.</small></details><?php endif;?>
+</article><?php endforeach;?></section>
 <?php endif;?></main></body></html>

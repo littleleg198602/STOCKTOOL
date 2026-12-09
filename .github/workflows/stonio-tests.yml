@@ -1,0 +1,30 @@
+name: STONIO Studio offline tests
+
+on:
+  push:
+    paths:
+      - 'site/studio-s7n4k2/**'
+      - 'tests/stonio_studio_test.php'
+      - '.github/workflows/stonio-tests.yml'
+  pull_request:
+    paths:
+      - 'site/studio-s7n4k2/**'
+      - 'tests/stonio_studio_test.php'
+      - '.github/workflows/stonio-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - run: |
+          for file in site/studio-s7n4k2/*.php; do php -l "$file" || exit; done
+          node --check site/studio-s7n4k2/studio.js
+          php tests/stonio_studio_test.php

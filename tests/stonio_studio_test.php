@@ -1,0 +1,94 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__.'/../site/studio-s7n4k2/studio-state.php';
+
+function check(bool $ok, string $test): void {
+    if (!$ok) throw new RuntimeException($test);
+    echo "OK ".$test.PHP_EOL;
+}
+
+$private = sys_get_temp_dir().'/stonio-test-'.bin2hex(random_bytes(6));
+mkdir($private, 0700);
+register_shutdown_function(function () use ($private) {
+    foreach (glob($private.'/*') as $path) unlink($path);
+    rmdir($private);
+});
+$now = 1764786000;
+$item = ['id'=>'bezdez', 'name'=>'Bezděz', 'rarity'=>'UNASSIGNED'];
+$items = ['bezdez'=>$item];
+$state = ['jobs'=>[], 'worker_seen'=>null, 'attempts'=>[]];
+$worker = str_repeat('a',32);
+$second = str_repeat('b',32);
+check(studio_queue($state, 'bezdez', 'resume', false, null, $now), 'queue');
+check(!studio_queue($state, 'bezdez', 'draft', false, null, $now), 'duplicate castle blocked');
+$claim = fn(string $identity) => ['protocol'=>3, 'action'=>'claim', 'worker_id'=>$identity];
+[, $claimed] = studio_worker($state, $claim($worker), $items, $private, $now);
+$job = $claimed['job'];
+$id = $job['id'];
+$lease = $job['lease'];
+check($job['item'] === $item && $job['mode'] === 'resume' && $job['images'] === false, 'strict claim contract');
+
+[, $foreign] = studio_worker($state, $claim($second), $items, $private, $now + 720);
+check($foreign['job'] === null, 'expired job remains with original worker');
+[, $again] = studio_worker($state, $claim($worker), $items, $private, $now + 720);
+check($again['job'] === $job, 'lost claim response reuses lease');
+$envelope = ['protocol'=>3, 'worker_id'=>$worker, 'id'=>$id, 'lease'=>$lease];
+$events = ['draft'=>['state'=>'running','attempt'=>2,'at'=>studio_time($now)]];
+[, $beat] = studio_worker($state, $envelope + ['action'=>'heartbeat','progress'=>$events], $items, $private, $now + 721);
+check($beat['owned'] === true && $state['jobs'][$id]['lease_until'] === $now + 961
+      && $state['jobs'][$id]['progress']['draft']['attempt'] === 2, 'heartbeat renews lease and shows agent');
+$record = ['id'=>'bezdez', 'schema_version'=>'0.3.0', 'content_revision'=>str_repeat('c',64),
+           'status'=>'ai_reviewed', 'human_reviewed'=>true, 'art_reviewed'=>true, 'engraving_production_ready'=>true];
+$bad = ['outcome'=>'error','record'=>$record,'error'=>['stage'=>'draft','code'=>'step_failed','retryable'=>false],
+        'manifest'=>[],'assets'=>[]];
+$finish = $envelope + ['action'=>'finish','delivery_id'=>str_repeat('e',64)];
+[$status, ] = studio_worker($state, $finish + ['result'=>$bad], $items, $private, $now);
+check($status === 422 && $state['jobs'][$id]['status'] === 'running', 'ambiguous result rejected');
+$valid = ['outcome'=>'success','record'=>$record,'error'=>null,'manifest'=>[],'assets'=>[]];
+[$status, $receipt] = studio_worker($state, $finish + ['result'=>$valid], $items, $private, $now);
+check($status === 200 && $receipt['receipt'] === 'stored' && $receipt['id'] === $id, 'checked receipt');
+[, $receipt] = studio_worker($state, $finish + ['result'=>$valid], $items, $private, $now);
+check($receipt['receipt'] === 'already_stored', 'delivery idempotent');
+check(!studio_export($state,'human') && !studio_export($state,'release'), 'AI cannot approve release');
+check(studio_apply_approval($state['jobs'][$id], 'approve', $now) &&
+      count(studio_export($state,'human')) === 1 && !studio_export($state,'release'), 'human gate separate');
+check(!studio_apply_approval($state['jobs'][$id], 'approve_production', $now), 'no manufacturing without art');
+$state['jobs'][$id]['assets'] = ['stone'=>true,'engraving'=>true];
+$state['jobs'][$id]['record']['art_revision'] = str_repeat('d',64);
+$state['jobs'][$id]['record']['asset_manifest'] = ['stone'=>['status'=>'ready'],'engraving'=>['status'=>'ready']];
+check(studio_apply_approval($state['jobs'][$id], 'approve_art', $now) && !studio_export($state,'release'),
+      'art gate separate');
+check(studio_apply_approval($state['jobs'][$id], 'approve_production', $now)
+      && studio_export($state,'release')[0]['release_status'] === 'release_ready', 'production gate and release');
+
+check(studio_queue($state, 'bezdez', 'motif', false, $id, $now), 'rerun linked to archived job');
+[, $queued] = studio_worker($state, $claim($worker), $items, $private, $now);
+$rerun = $queued['job']['id'];
+$newLease = $queued['job']['lease'];
+$key = ['protocol'=>3,'worker_id'=>$worker,'id'=>$rerun,'lease'=>$newLease];
+$state['jobs'][$rerun]['cancelled_lease'] = hash('sha256', $newLease);
+$state['jobs'][$rerun]['status'] = 'cancelled';
+[, $receipt] = studio_worker($state, $key + ['action'=>'finish','delivery_id'=>str_repeat('f',64)], $items, $private, $now);
+check($receipt['receipt'] === 'cancelled' && $receipt['id'] === $rerun, 'cancelled delivery authenticated');
+check(count(studio_export($state,'release')) === 1, 'old job unaffected by retry');
+check(studio_png('bad', ['status'=>'ready','bytes'=>10,'sha256'=>str_repeat('0',64)]) === null, 'invalid PNG rejected');
+
+$pngChunk = fn(string $tag, string $data) => pack('N', strlen($data)).$tag.$data.pack('N', crc32($tag.$data));
+$png = "\x89PNG\r\n\x1a\n".$pngChunk('IHDR', pack('NNCCCCC', 1024, 1024, 8, 0, 0, 0, 0))
+    .$pngChunk('IDAT', gzcompress(str_repeat("\x00".str_repeat("\xff", 1024), 1024))).$pngChunk('IEND', '');
+$metadata = ['status'=>'ready','bytes'=>strlen($png),'sha256'=>hash('sha256', $png)];
+check(studio_png(base64_encode($png), $metadata) === $png, 'valid PNG and hash checked');
+check(studio_png(base64_encode($png), ['sha256'=>str_repeat('0',64)] + $metadata) === null, 'wrong hash rejected');
+$assetJob = ['mode'=>'motif','castle'=>'bezdez'];
+$record['art_revision'] = str_repeat('a',64);
+$graphic = ['outcome'=>'success','record'=>$record,'error'=>null,'manifest'=>['stone'=>$metadata,'engraving'=>$metadata],
+            'assets'=>['stone'=>base64_encode($png),'engraving'=>base64_encode($png)]];
+check(count(studio_result($assetJob, $graphic)['decoded'] ?? []) === 2, 'complete graphics result accepted');
+$graphic['manifest']['stone'] = ['status'=>'asset_too_large'];
+unset($graphic['assets']['stone']);
+check(studio_result($assetJob, $graphic) === null, 'required oversized asset prevents full success');
+$graphic['outcome'] = 'partial';
+$graphic['error'] = ['code'=>'required_asset_unavailable','stage'=>'delivery','retryable'=>true];
+check((studio_result($assetJob, $graphic)['manifest']['stone']['status'] ?? '') === 'asset_too_large',
+      'partial result preserves required asset error');

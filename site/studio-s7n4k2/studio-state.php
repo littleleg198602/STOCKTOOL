@@ -1,0 +1,345 @@
+<?php
+declare(strict_types=1);
+
+const STONIO_LEASE_SECONDS = 240;
+const STONIO_MODES = ['resume', 'repair', 'research', 'draft', 'review', 'art', 'motif', 'render'];
+const STONIO_STAGES = ['research', 'draft', 'review', 'art', 'motif', 'render', 'delivery', 'export'];
+const STONIO_ASSETS = ['stone', 'engraving'];
+
+function studio_key(mixed $value, int $length): bool {
+    return is_string($value) && strlen($value) === $length && preg_match('/^[a-f0-9]+$/D', $value) === 1;
+}
+
+function studio_time(int $now): string {
+    return gmdate('c', $now);
+}
+
+function studio_atomic(string $path, string $bytes): void {
+    $temp = tempnam(dirname($path), 'stonio-');
+    if ($temp === false) {
+        throw new RuntimeException('storage');
+    }
+    try {
+        $file = fopen($temp, 'wb');
+        if (!$file) {
+            throw new RuntimeException('storage');
+        }
+        try {
+            if (fwrite($file, $bytes) !== strlen($bytes) || !fflush($file)
+                || (function_exists('fsync') && !fsync($file))) {
+                throw new RuntimeException('storage');
+            }
+        } finally {
+            fclose($file);
+        }
+        if (!rename($temp, $path)) {
+            throw new RuntimeException('storage');
+        }
+    } finally {
+        if (is_file($temp)) {
+            unlink($temp);
+        }
+    }
+}
+
+function studio_queue(array &$state, string $castle, string $mode, bool $images, ?string $parent, int $now): bool {
+    foreach ($state['jobs'] as $job) {
+        if ($job['castle'] === $castle && in_array($job['status'], ['queued', 'running'], true)) {
+            return false;
+        }
+    }
+    $state['jobs'][bin2hex(random_bytes(12))] = [
+        'castle' => $castle, 'mode' => $mode, 'images' => $images, 'parent' => $parent,
+        'protocol' => 3, 'status' => 'queued', 'created' => studio_time($now),
+    ];
+    return true;
+}
+
+function studio_public_progress(mixed $value): array {
+    $out = [];
+    foreach (is_array($value) ? $value : [] as $stage => $event) {
+        if (!in_array($stage, STONIO_STAGES, true) || !is_array($event)) {
+            continue;
+        }
+        $status = $event['state'] ?? '';
+        if (!in_array($status, ['checking', 'running', 'reused', 'done', 'blocked', 'failed', 'invalid', 'uncertain'], true)) {
+            continue;
+        }
+        $out[$stage] = [
+            'state' => $status, 'attempt' => max(1, min(3, (int)($event['attempt'] ?? 1))),
+            'at' => studio_short($event['at'] ?? ''),
+            'error' => studio_code($event['error'] ?? null),
+        ];
+    }
+    return $out;
+}
+
+function studio_short(mixed $value): string {
+    return is_string($value) ? substr($value, 0, 100) : '';
+}
+
+function studio_code(mixed $value): ?string {
+    return is_string($value) && preg_match('/^[a-z0-9_]{1,60}$/D', $value) ? $value : null;
+}
+
+function studio_usage(mixed $value): array {
+    $out = [];
+    foreach (array_slice(is_array($value) ? $value : [], 0, 20) as $entry) {
+        if (!is_array($entry) || !in_array($entry['stage'] ?? null, STONIO_STAGES, true)
+            || !is_string($entry['model'] ?? null) || !preg_match('/^[a-zA-Z0-9._-]{1,80}$/D', $entry['model'])) {
+            continue;
+        }
+        $usage = [];
+        foreach (['input_tokens', 'output_tokens', 'cached_input_tokens', 'image_input_tokens',
+                  'image_output_tokens', 'web_calls', 'image_calls'] as $key) {
+            $count = $entry['usage'][$key] ?? null;
+            if (is_int($count) && $count >= 0) {
+                $usage[$key] = $count;
+            }
+        }
+        $reserved = $entry['reserved_usd'] ?? null;
+        $estimated = $entry['estimated_usd'] ?? null;
+        $out[] = [
+            'stage' => $entry['stage'], 'model' => $entry['model'], 'state' => studio_code($entry['state'] ?? null),
+            'started' => studio_short($entry['started'] ?? ''), 'finished' => studio_short($entry['finished'] ?? ''),
+            'reserved_usd' => is_numeric($reserved) && (float)$reserved >= 0 ? (float)$reserved : null,
+            'estimated_usd' => is_numeric($estimated) && (float)$estimated >= 0 ? (float)$estimated : null,
+            'usage' => $usage, 'error' => studio_code($entry['error'] ?? null),
+        ];
+    }
+    return $out;
+}
+
+function studio_claim(array &$state, array $items, string $worker, int $now): array {
+    $selected = null;
+    foreach ($state['jobs'] as $id => $job) {
+        if (($job['protocol'] ?? null) === 3 && $job['status'] === 'running'
+            && ($job['worker_id'] ?? null) === $worker) {
+            $selected = $id;
+            break;
+        }
+        if ($selected === null && $job['status'] === 'queued' && isset($items[$job['castle']])) {
+            $selected = $id;
+        }
+    }
+    if ($selected === null) {
+        return ['protocol' => 3, 'job' => null];
+    }
+    $job = &$state['jobs'][$selected];
+    if ($job['status'] === 'queued') {
+        $job['status'] = 'running';
+        $job['protocol'] = 3;
+        $job['lease'] = bin2hex(random_bytes(24));
+        $job['worker_id'] = $worker;
+        $job['started'] = studio_time($now);
+    }
+    $job['lease_until'] = $now + STONIO_LEASE_SECONDS;
+    $job['heartbeat'] = studio_time($now);
+    return ['protocol' => 3, 'job' => [
+        'id' => $selected, 'item' => $items[$job['castle']], 'images' => ($job['images'] ?? false) === true,
+        'mode' => $job['mode'] ?? 'resume', 'lease' => $job['lease'],
+    ]];
+}
+
+function studio_apply_approval(array &$job, string $action, int $now): bool {
+    if (!isset($job['record']) || ($job['record']['status'] ?? '') !== 'ai_reviewed'
+        || !in_array($job['status'], ['review', 'approved'], true)) {
+        return false;
+    }
+    $record = &$job['record'];
+    $hasArt = studio_art_valid($job);
+    if ($action === 'approve') {
+        $job['status'] = 'approved';
+        $record['human_reviewed'] = true;
+    } elseif ($action === 'approve_art' && $hasArt) {
+        $record['art_reviewed'] = true;
+    } elseif ($action === 'approve_production' && $hasArt && ($record['human_reviewed'] ?? false) === true
+              && ($record['art_reviewed'] ?? false) === true) {
+        $record['engraving_production_ready'] = true;
+    } else {
+        return false;
+    }
+    $job['approval_log'][] = [
+        'gate' => $action, 'at' => studio_time($now), 'content_revision' => $record['content_revision'] ?? null,
+        'art_revision' => $record['art_revision'] ?? null,
+    ];
+    return true;
+}
+
+function studio_art_valid(array $job): bool {
+    return ($job['record']['schema_version'] ?? '') === '0.3.0'
+        && studio_key($job['record']['art_revision'] ?? null, 64)
+        && !empty($job['assets']['stone']) && !empty($job['assets']['engraving'])
+        && ($job['record']['asset_manifest']['stone']['status'] ?? '') === 'ready'
+        && ($job['record']['asset_manifest']['engraving']['status'] ?? '') === 'ready';
+}
+
+function studio_export(array $state, string $kind): array {
+    $rows = [];
+    foreach ($state['jobs'] as $id => $job) {
+        if ($job['status'] !== 'approved' || ($job['record']['human_reviewed'] ?? false) !== true) {
+            continue;
+        }
+        if ($kind === 'release' && (!studio_art_valid($job)
+            || ($job['record']['art_reviewed'] ?? false) !== true
+            || ($job['record']['engraving_production_ready'] ?? false) !== true)) {
+            continue;
+        }
+        $row = $job['record'];
+        if ($kind === 'release') {
+            $row['release_status'] = 'release_ready';
+            $row['studio_job'] = $id;
+            $row['approval_log'] = $job['approval_log'] ?? [];
+        }
+        $rows[$job['castle']] = $row;
+    }
+    return array_values($rows);
+}
+
+function studio_png(mixed $base64, array $metadata): ?string {
+    if (!is_string($base64) || strlen($base64) > 5_333_336 || !studio_key($metadata['sha256'] ?? null, 64)) {
+        return null;
+    }
+    $bytes = base64_decode($base64, true);
+    if ($bytes === false || strlen($bytes) > 4_000_000 || ($metadata['bytes'] ?? null) !== strlen($bytes)
+        || !hash_equals($metadata['sha256'], hash('sha256', $bytes))) {
+        return null;
+    }
+    $info = @getimagesizefromstring($bytes);
+    return $info && $info[0] === 1024 && $info[1] === 1024 && $info[2] === IMAGETYPE_PNG ? $bytes : null;
+}
+
+function studio_result(array $job, mixed $result): ?array {
+    if (!is_array($result)) {
+        return null;
+    }
+    $record = $result['record'] ?? null;
+    $error = $result['error'] ?? null;
+    $outcome = $result['outcome'] ?? null;
+    if (!in_array($outcome, ['success', 'partial', 'error'], true)
+        || ($outcome === 'success' && (!is_array($record) || $error !== null))
+        || ($outcome === 'partial' && (!is_array($record) || !is_array($error)))
+        || ($outcome === 'error' && ($record !== null || !is_array($error)))) {
+        return null;
+    }
+    if ($error !== null && (!studio_code($error['code'] ?? null) || !is_bool($error['retryable'] ?? null)
+        || (isset($error['stage']) && !in_array($error['stage'], STONIO_STAGES, true)))) {
+        return null;
+    }
+    if ($record !== null && (($record['id'] ?? null) !== $job['castle']
+        || ($record['schema_version'] ?? '') !== '0.3.0' || !studio_key($record['content_revision'] ?? null, 64)
+        || !in_array($record['status'] ?? null, ['ai_reviewed', 'needs_review'], true))) {
+        return null;
+    }
+    $manifest = $result['manifest'] ?? null;
+    $assets = $result['assets'] ?? null;
+    if (!is_array($manifest) || !is_array($assets) || array_diff(array_keys($manifest), STONIO_ASSETS)
+        || array_diff(array_keys($assets), STONIO_ASSETS)) {
+        return null;
+    }
+    $expectsArt = in_array($job['mode'] ?? '', ['motif', 'render'], true)
+        || (($job['images'] ?? false) === true && in_array($job['mode'] ?? 'resume', ['resume', 'repair'], true));
+    if (($expectsArt && count($manifest) !== 2) || (!$expectsArt && $manifest)) {
+        return null;
+    }
+    $decoded = [];
+    foreach ($manifest as $name => $meta) {
+        if (!is_array($meta) || !studio_code($meta['status'] ?? null)) {
+            return null;
+        }
+        if ($meta['status'] === 'ready') {
+            $data = studio_png($assets[$name] ?? null, $meta);
+            if ($data === null || ($record['status'] ?? null) !== 'ai_reviewed'
+                || !studio_key($record['art_revision'] ?? null, 64)) {
+                return null;
+            }
+            $decoded[$name] = $data;
+        } elseif (isset($assets[$name])) {
+            return null;
+        }
+    }
+    if (count($decoded) !== count($assets) || ($outcome === 'success' && $expectsArt
+        && ($record['status'] ?? null) === 'ai_reviewed' && count($decoded) !== 2)) {
+        return null;
+    }
+    if ($record !== null) {
+        $record['asset_manifest'] = $manifest;
+        $record['human_reviewed'] = false;
+        $record['art_reviewed'] = false;
+        $record['engraving_production_ready'] = false;
+    }
+    return ['record' => $record, 'error' => $error, 'outcome' => $outcome, 'manifest' => $manifest,
+            'decoded' => $decoded, 'usage' => studio_usage($result['usage'] ?? []),
+            'progress' => studio_public_progress($result['progress'] ?? [])];
+}
+
+function studio_worker(array &$state, array $input, array $items, string $private, int $now): array {
+    $worker = $input['worker_id'] ?? null;
+    $action = $input['action'] ?? null;
+    if (($input['protocol'] ?? null) !== 3 || !studio_key($worker, 32)) {
+        return [426, ['error' => 'protocol']];
+    }
+    if ($action === 'claim') {
+        $state['worker_seen'] = studio_time($now);
+        return [200, studio_claim($state, $items, $worker, $now)];
+    }
+    $id = $input['id'] ?? null;
+    $lease = $input['lease'] ?? null;
+    if (!studio_key($id, 24) || !studio_key($lease, 48) || !isset($state['jobs'][$id])) {
+        return [404, ['error' => 'job']];
+    }
+    $job = &$state['jobs'][$id];
+    $leaseHash = hash('sha256', $lease);
+    $sameWorker = ($job['worker_id'] ?? null) === $worker;
+    $owned = $sameWorker && $job['status'] === 'running' && hash_equals($job['lease'] ?? '', $lease);
+    $delivered = $sameWorker && hash_equals($job['finished_lease'] ?? '', $leaseHash);
+    $cancelled = $sameWorker && $job['status'] === 'cancelled'
+        && hash_equals($job['cancelled_lease'] ?? '', $leaseHash);
+    if ($action === 'heartbeat' || $action === 'resume') {
+        if ($owned) {
+            $job['lease_until'] = $now + STONIO_LEASE_SECONDS;
+            $job['heartbeat'] = $state['worker_seen'] = studio_time($now);
+            if ($action === 'heartbeat') {
+                $job['progress'] = studio_public_progress($input['progress'] ?? []);
+                $job['usage'] = studio_usage($input['usage'] ?? []);
+            }
+        }
+        return [200, ['id' => $id, 'owned' => $owned, 'terminal' => $delivered || $cancelled]];
+    }
+    $delivery = $input['delivery_id'] ?? null;
+    if ($action !== 'finish' || !studio_key($delivery, 64)) {
+        return [400, ['error' => 'action']];
+    }
+    $receipt = ['id' => $id, 'delivery_id' => $delivery];
+    if ($cancelled) {
+        return [200, $receipt + ['receipt' => 'cancelled']];
+    }
+    if ($delivered && ($job['delivery_id'] ?? null) === $delivery) {
+        return [200, $receipt + ['receipt' => 'already_stored']];
+    }
+    if (!$owned) {
+        return [409, ['error' => 'lease_mismatch']];
+    }
+    $result = studio_result($job, $input['result'] ?? null);
+    if ($result === null) {
+        return [422, ['error' => 'result_contract']];
+    }
+    foreach ($result['decoded'] as $name => $bytes) {
+        studio_atomic($private.'/'.$id.'-'.$name.'.png', $bytes);
+        $job['assets'][$name] = true;
+    }
+    $job['record'] = $result['record'];
+    $job['error'] = $result['error'];
+    $job['outcome'] = $result['outcome'];
+    $job['asset_manifest'] = $result['manifest'];
+    $job['usage'] = $result['usage'];
+    $job['progress'] = $result['progress'];
+    $job['progress']['delivery'] = ['state' => 'done', 'attempt' => 1, 'at' => studio_time($now), 'error' => null];
+    $job['status'] = $result['record'] === null ? 'error'
+        : ($result['record']['status'] === 'ai_reviewed' ? 'review' : 'needs_review');
+    $job['finished'] = $state['worker_seen'] = studio_time($now);
+    $job['finished_lease'] = $leaseHash;
+    $job['delivery_id'] = $delivery;
+    unset($job['lease'], $job['lease_until']);
+    return [200, $receipt + ['receipt' => 'stored']];
+}
