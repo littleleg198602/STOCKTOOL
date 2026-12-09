@@ -172,7 +172,7 @@ $s = state(fn(array &$s) => $s, false);
 $jobs = array_slice(array_reverse($s['jobs'], true), ($page - 1) * $pageSize, $pageSize, true);
 $pageCount = (int)ceil(count($s['jobs']) / $pageSize);
 $counts = array_count_values(array_column($s['jobs'], 'status'));
-$labels = ['resume'=>'Pokračovat', 'repair'=>'Opravit výtky', 'research'=>'Rešerše', 'draft'=>'Historik',
+$labels = ['resume'=>'Pokračovat', 'repair'=>'Opravit výtky', 'research'=>'Rešerše', 'gps'=>'GPS agent', 'draft'=>'Historik',
            'review'=>'AI kontrola', 'art'=>'Grafické zadání', 'motif'=>'Motiv a náhledy', 'render'=>'Vykreslení z motivu'];
 $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontrole', 'needs_review'=>'K opravě',
            'approved'=>'Text schválen', 'error'=>'Chyba', 'rejected'=>'Vráceno', 'cancelled'=>'Zrušeno'];

@@ -1,7 +1,7 @@
 'use strict';
 
 const stages = {
-  research: 'Rešerše', draft: 'Historik', review: 'Kontrolor',
+  research: 'Rešerše', gps: 'GPS agent', draft: 'Historik', review: 'Kontrolor',
   art: 'Grafické zadání', motif: 'Obrazový model', render: 'Vykreslení',
   delivery: 'Doručení', export: 'Databáze',
 };

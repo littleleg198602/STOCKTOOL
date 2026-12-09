@@ -7,8 +7,11 @@ Aktualizaci připravte současně s Python workerem v0.3. Starý worker má pře
 ## Ovládání
 
 - Nová úloha může pokračovat z uložených kroků. Každý archivovaný výsledek nabízí cílenou opravu nebo jeden samostatný krok. Pracuje se s aktuálním stavem zvoleného hradu ve workeru.
+- Samostatný krok `GPS agent` hledá polohu hradu s preferencí Google Maps a nezávislým potvrzením. Karta po změně GPS čeká na kontrolu stávajícím kontrolorem. V přehledu jsou vidět zdroje, případné výtky a náklady tohoto kroku.
 - Živá sekce ukazuje čas posledního kontaktu, kroky agentů, stav obnovy, tokeny, rezervace a dostupné odhady ceny. U nedostupné spotřeby zobrazí chybějící odhad.
 - AI kontrola pouze otevře lidské posouzení. Text, grafika a rytina pro výrobu mají samostatná tlačítka. Výrobní export vyžaduje všechna tři lidská rozhodnutí a oba ověřené soubory. Starší schválené záznamy zůstávají v exportu schváleného textu.
 - Zrušením se uzavře lease. Volání, které poskytovatel právě zpracovává, může doběhnout. Další placené volání vyžaduje čerstvé potvrzení vlastnictví.
 
 Offline kontrola je `php tests/stonio_studio_test.php` a `node --check site/studio-s7n4k2/studio.js`. Je také součástí GitHub Actions pro změny modulu Studio.
+
+Funkční ověření doplněného GPS agenta provádí uživatel. Komit tohoto doplnění přeskakuje automatické testovací běhy. Kontrola přípravy zahrnuje čtení kódu a syntaxi.

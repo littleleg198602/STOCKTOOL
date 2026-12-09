@@ -2,8 +2,8 @@
 declare(strict_types=1);
 
 const STONIO_LEASE_SECONDS = 240;
-const STONIO_MODES = ['resume', 'repair', 'research', 'draft', 'review', 'art', 'motif', 'render'];
-const STONIO_STAGES = ['research', 'draft', 'review', 'art', 'motif', 'render', 'delivery', 'export'];
+const STONIO_MODES = ['resume', 'repair', 'research', 'gps', 'draft', 'review', 'art', 'motif', 'render'];
+const STONIO_STAGES = ['research', 'gps', 'draft', 'review', 'art', 'motif', 'render', 'delivery', 'export'];
 const STONIO_ASSETS = ['stone', 'engraving'];
 
 function studio_key(mixed $value, int $length): bool {
