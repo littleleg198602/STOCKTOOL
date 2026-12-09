@@ -164,7 +164,7 @@ require_once __DIR__.'/card-preview.php';
 $csrf=esc($_SESSION['csrf']);
 function formstart(string $action): string {global $csrf;return '<form method="post"><input type="hidden" name="csrf" value="'.$csrf.'"><input type="hidden" name="action" value="'.esc($action).'">';}
 ?>
-<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>STONIO | Agent Studio</title><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="cards.css?v=3-reference-20261209"></head><body>
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>STONIO | Agent Studio</title><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="cards.css?v=3-sources-v2"></head><body>
 <main><header><span>STONIO / PRIVATE WORKSPACE</span><h1>Agent Studio</h1><p>Hrady České republiky · tvorba sběratelských kamenů</p></header>
 <?php if(!$authorized): ?><section class="login"><h2>Přihlášení</h2><p><?=esc($message)?></p><?=formstart('login')?><label>Heslo STONIO<input type="password" name="password" autocomplete="current-password" required></label><button>Přihlásit se</button></form></section>
 <?php else:
@@ -172,12 +172,12 @@ $s = state(fn(array &$s) => $s, false);
 $jobs = array_slice(array_reverse($s['jobs'], true), ($page - 1) * $pageSize, $pageSize, true);
 $pageCount = (int)ceil(count($s['jobs']) / $pageSize);
 $counts = array_count_values(array_column($s['jobs'], 'status'));
-$labels = ['resume'=>'Pokračovat', 'repair'=>'Opravit výtky', 'research'=>'Rešerše', 'gps'=>'GPS agent', 'draft'=>'Historik',
+$labels = ['resume'=>'Automatický průchod', 'repair'=>'Znovu ověřit výtky a vynechané údaje', 'research'=>'Rešerše', 'gps'=>'GPS agent', 'draft'=>'Historik',
            'review'=>'AI kontrola', 'art'=>'Grafické zadání', 'motif'=>'Motiv a náhledy', 'render'=>'Vykreslení z motivu'];
 $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontrole', 'needs_review'=>'K opravě',
            'approved'=>'Text schválen', 'error'=>'Chyba', 'rejected'=>'Vráceno', 'cancelled'=>'Zrušeno'];
 ?>
-<script src="studio.js" nonce="<?=esc($scriptNonce)?>" defer></script>
+<script src="studio.js?v=3-sources-v2" nonce="<?=esc($scriptNonce)?>" defer></script>
 <nav><a href="./">Obnovit výsledky</a><a href="?export=1">Export schváleného textu</a>
 <a href="?export=release">Výrobní export</a><?=formstart('logout')?><button>Odhlásit</button></form></nav>
 <?php if($message):?><p role="status"><?=esc($message)?></p><?php endif;?>
@@ -192,7 +192,8 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <label>Hrad<select name="castle"><?php foreach($pilot as $i):?>
 <option value="<?=esc($i['id'])?>"><?=esc($i['name'])?></option><?php endforeach;?></select></label>
 <label class="check"><input type="checkbox" name="images" value="1"> Včetně grafiky</label>
-<button>Zařadit do fronty</button></form>
+<button>Vytvořit kartu automaticky</button></form>
+<p>Rešerše, GPS, sestavení textu a kontrola navazují samy. Chybějící údaje systém cíleně dohledá. Pokud je neověří, vynechá je a uvede důvod.</p>
 <small>Nové placené kroky podléhají rozpočtu workeru. Zrušení zastaví další kroky po právě probíhajícím volání.</small>
 </section>
 <section><h2>Úlohy a kontrola</h2>
@@ -219,6 +220,7 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <div class="gates"><span>AI <?=($r['status']??'')==='ai_reviewed'?'✓':'čeká'?></span>
 <span>Text <?= $human?'✓':'čeká'?></span><span>Grafika <?= $art?'✓':'čeká'?></span>
 <span>Výroba <?= $production?'✓':'čeká'?></span><?php if(!$fresh):?><span>Archiv v0.2</span><?php endif;?></div>
+<?php if(!empty($r['omissions'])):?><p>Karta obsahuje výslovně vynechané údaje s uvedenými důvody. Ostatní tvrzení podléhají AI kontrole.</p><?php endif;?>
 <?php stonio_preview($r,$j,(string)$id,stonio_previous_preview($s['jobs'],$j,(string)$id,$private));?>
 <div class="gallery"><?php foreach(STONIO_ASSETS as $asset):if(!empty($j['assets'][$asset])):?>
 <figure><img alt="<?=esc($asset)?>" src="?job=<?=esc($id)?>&amp;asset=<?=esc($asset)?>">
@@ -229,6 +231,8 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <a href="<?=esc($ref['source'])?>">Fotografie a podmínky použití</a></p><?php endif;?>
 <?php if(!empty($r['review_issues'])):?><ul><?php foreach($r['review_issues'] as $issue):?>
 <li><?=esc(is_array($issue)?(($issue['field']??'').' · '.($issue['reason']??'')):$issue)?></li><?php endforeach;?></ul><?php endif;?>
+<?php if(!empty($r['source_diagnostics'])):?><details><summary>Diagnostika ověřování zdrojů</summary>
+<pre><?=esc(json_encode($r['source_diagnostics'],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT|JSON_INVALID_UTF8_SUBSTITUTE))?></pre></details><?php endif;?>
 <?php if(!empty($r['evidence'])):?><details><summary>Důkazy podle polí (<?=count($r['evidence'])?>)</summary>
 <ul><?php foreach($r['evidence'] as $item):?><li><strong><?=esc($item['field']??'')?> · <?=esc($item['evidence_id']??'')?></strong>
 <?=esc($item['excerpt']??'')?> <?php if(str_starts_with((string)($item['url']??''),'https://')):?>
@@ -241,7 +245,7 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <span class="asset-state"><?=esc($key)?> · <?=esc($asset['status']??'')?></span><?php endforeach;?></p><?php endif;?>
 <div class="actions">
 <?php $buttons = [
-    'approve'=>[$j['status']==='review'&&!$human,'Schválit text'],
+    'approve'=>[$j['status']==='review'&&!$human,!empty($r['omissions'])?'Schválit text s uvedenými vynechanými údaji':'Schválit text'],
     'approve_art'=>[$hasArt&&!$art&&in_array($j['status'],['review','approved'],true),'Schválit grafiku'],
     'approve_production'=>[$hasArt&&$art&&$human&&!$production&&$j['status']==='approved','Schválit rytinu pro výrobu'],
     'reject'=>[in_array($j['status'],['review','needs_review','approved'],true),'Vrátit k opravě'],
@@ -250,7 +254,7 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <?=formstart($action)?><input type="hidden" name="job" value="<?=esc($id)?>"><button><?=esc($label)?></button></form>
 <?php endif;endforeach;?>
 </div>
-<?php if(!$active):?><details><summary>Pokračovat nebo spustit jeden krok</summary><?=formstart('retry')?>
+<?php if(!$active):?><details><summary>Pokročilé nástroje · volitelné opakování kroku</summary><?=formstart('retry')?>
 <input type="hidden" name="job" value="<?=esc($id)?>">
 <label>Krok<select name="mode"><?php foreach($labels as $key=>$label):?>
 <option value="<?=esc($key)?>"><?=esc($label)?></option><?php endforeach;?></select></label>

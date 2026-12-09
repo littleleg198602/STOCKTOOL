@@ -41,13 +41,20 @@ function stonio_previous_preview(array $jobs,array $current,string $id,string $p
 
 function stonio_preview(array $record,array $job,string $id,?array $previous=null): void {
     $missing=stonio_card_missing($record);
-    if(empty($job['assets']['stone'])) $missing[]='Grafika kamene';
+    $omissions=is_array($record['omissions']??null)?$record['omissions']:[];
+    $labels=['name'=>'Název','subtitle'=>'Podtitul','municipality'=>'Obec','region'=>'Kraj','country'=>'Země',
+             'history'=>'Dějiny','story'=>'Příběh','highlights'=>'Co si prohlédnout','trivia'=>'Věděli jste?',
+             'gps'=>'GPS','appearance'=>'Vzhled hradu'];
+    $declared=[];
+    foreach($omissions as $entry) if(is_array($entry)&&is_string($entry['reason']??null)
+        &&trim($entry['reason'])!=='') $declared[]=$labels[$entry['field']??'']??'';
+    $unexplained=array_diff($missing,$declared);
     $pending=($record['schema_version']??'')==='0.3.0'&&($record['status']??'')!=='ai_reviewed';
-    if($missing||$pending) {
+    if($unexplained||$pending) {
         ?>
         <div class="stonio-draft" role="region" aria-label="Rozpracovaná karta">
           <h4><?=esc($record['name']??'Karta')?> · rozpracováno</h4>
-          <p>Výsledek čeká na doplnění nebo kontrolu. Sběratelský náhled bude dostupný po dokončení textu a grafiky.</p>
+          <p>Pracovní stav. Není označený jako dokončená zakázka. Chybí ověření identity nebo kontrola dostupných tvrzení.</p>
           <?php if($missing):?><p><strong>Zbývá doplnit</strong> <?=esc(implode(' · ',$missing))?></p><?php endif;?>
           <dl><?php foreach(['subtitle'=>'Podtitul','history'=>'Dějiny','story'=>'Příběh','highlights'=>'Co si prohlédnout','trivia'=>'Věděli jste?'] as $key=>$label):
               $text=$record[$key]??'';if(is_array($text))$text=$text['text']??'';
@@ -65,19 +72,27 @@ function stonio_preview(array $record,array $job,string $id,?array $previous=nul
     $subtitle=(string)($record['subtitle']??'');
     $rarity=strtoupper((string)($record['rarity']??'UNASSIGNED'));
     if(!in_array($rarity,['COMMON','UNCOMMON','RARE','EPIC','LEGENDARY'],true))$rarity='NEURČENO';
-    $stone='?job='.rawurlencode($id).'&asset=stone';
     $hasStone=!empty($job['assets']['stone']);
+    $archiveArt=!$hasStone&&$previous!==null;
+    $artId=$archiveArt?(string)$previous['id']:$id;
+    $hasStone=$hasStone||$archiveArt;
+    $stone='?job='.rawurlencode($artId).'&asset=stone';
     $lat=is_numeric($record['latitude']??null)?number_format((float)$record['latitude'],5,'.','').'° N':'—';
     $lon=is_numeric($record['longitude']??null)?number_format((float)$record['longitude'],5,'.','').'° E':'—';
     $sections=['history'=>'crown','story'=>'history','highlights'=>'castle'];
     ?>
     <div class="stonio-previews">
-      <h4>Náhled sběratelských karet</h4>
+      <h4><?= $omissions?'Karta s výslovně vynechanými údaji':'Náhled sběratelských karet'?></h4>
+      <?php if($omissions):?><aside class="stonio-omissions"><strong>Co se nepodařilo ověřit</strong><ul>
+      <?php foreach($omissions as $entry):?><li><b><?=esc($labels[$entry['field']??'']??($entry['field']??''))?></b> · <?=esc($entry['reason']??'')?>
+      <?php if(isset($entry['attempts'])):?> · počet kol <?=esc($entry['attempts'])?><?php endif;?></li><?php endforeach;?></ul></aside><?php endif;?>
+      <?php if($archiveArt):?><p class="stonio-note">Ilustrace je převzatá pouze pro tento náhled ze starší úlohy. Aktuální schválení grafiky ani výroby se tím nemění.</p><?php endif;?>
       <p class="stonio-note">STONIO v0.3 · náhled podle dodané grafické předlohy · uložená grafika bez dalšího volání AI. Prodej a sdílení jsou ukázkou vzhledu.</p>
       <?php if(($record['schema_version']??'')==='0.3.0'):?><p class="stonio-note">Vzhled kamene vyžaduje vizuální schválení podle předlohy. Dokončený výpočet ani AI kontrola neznamenají schválenou grafiku.</p><?php endif;?>
       <?php if(($record['id']??'')==='bezdez'):?><p class="stonio-note">Fotografie pozadí <a href="https://commons.wikimedia.org/wiki/File:Bezd%C4%9Bz_castle.JPG">Lovecz · public domain</a>. Schválení pro výrobu probíhá samostatně.</p><?php endif;?>
-      <?php if(!$hasStone):?><p class="stonio-note">Grafika zatím není k dispozici. Zobrazen je pouze textový návrh.</p><?php endif;?>
-      <div class="stonio-layout">
+      <?php if(!$hasStone):?><p class="stonio-note">Textová karta. U tohoto výsledku není k dispozici obrázek kamene.</p><?php endif;?>
+      <div class="stonio-layout <?=!$hasStone?'stonio-text-only':''?>">
+        <?php if($hasStone):?>
         <div class="stonio-column"><p class="stonio-caption">Karta do sbírky · 1:1</p>
           <div class="stonio-card stonio-square" data-castle="<?=esc($record['id']??'')?>">
             <div class="st-head"><b>STONIO</b><span class="st-rarity"><?=stonio_icon('star')?> <?=esc($rarity)?></span></div>
@@ -86,20 +101,22 @@ function stonio_preview(array $record,array $job,string $id,?array $previous=nul
           </div>
           <p class="stonio-note">Náhled pro inventář hry</p>
         </div>
+        <?php endif;?>
         <div class="stonio-column"><p class="stonio-caption">Detailní karta</p>
-          <div class="stonio-card stonio-detail" data-castle="<?=esc($record['id']??'')?>">
+          <div class="stonio-card stonio-detail <?=!$hasStone?'stonio-without-art':''?>" data-castle="<?=esc($record['id']??'')?>">
             <div class="st-head"><b>STONIO</b><span class="st-rarity"><?=stonio_icon('star')?> <?=esc($rarity)?></span></div>
-            <div class="st-hero">
+            <?php if($hasStone):?><div class="st-hero">
               <?php if($hasStone):?><img src="<?=esc($stone)?>" alt="<?=esc('Ilustrace kamene – '.$name)?>"><?php else:?><span class="st-placeholder">Grafika kamene</span><?php endif;?>
-            </div>
+            </div><?php endif;?>
             <div class="st-title"><div class="st-name"><?=esc($name)?></div><div class="st-rule"><i></i></div><div class="st-subtitle"><?=esc($subtitle)?></div></div>
             <div class="st-content">
-            <?php foreach($sections as $field=>$icon):?>
+            <?php foreach($sections as $field=>$icon):if(empty($record[$field]['text']))continue;?>
               <div class="st-info"><span class="st-icon"><?=stonio_icon($icon)?></span><div><h5><?=esc($record[$field]['heading']??'')?></h5><p><?=esc($record[$field]['text']??'')?></p></div></div>
             <?php endforeach;?>
-              <div class="st-info st-trivia"><span class="st-icon"><?=stonio_icon('bulb')?></span><div><h5>Věděli jste?</h5><p><?=esc($record['trivia']??'')?></p></div></div>
-              <div class="st-location"><span class="st-icon"><?=stonio_icon('pin')?></span><div><b><?=esc($record['municipality']??'')?></b> · <?=esc($record['region']??'')?> · <?=esc($record['country']??'')?></div></div>
-              <div class="st-location"><span class="st-icon"><?=stonio_icon('map')?></span><div><b>GPS: <?=esc($lat)?>, <?=esc($lon)?></b><small>Poloha hradu</small></div></div>
+              <?php if(!empty($record['trivia'])):?><div class="st-info st-trivia"><span class="st-icon"><?=stonio_icon('bulb')?></span><div><h5>Věděli jste?</h5><p><?=esc($record['trivia'])?></p></div></div><?php endif;?>
+              <?php $place=array_filter([$record['municipality']??'',$record['region']??'',$record['country']??'']);if($place):?>
+              <div class="st-location"><span class="st-icon"><?=stonio_icon('pin')?></span><div><?=esc(implode(' · ',$place))?></div></div><?php endif;?>
+              <?php if($lat!=='—'&&$lon!=='—'):?><div class="st-location"><span class="st-icon"><?=stonio_icon('map')?></span><div><b>GPS: <?=esc($lat)?>, <?=esc($lon)?></b><small>Poloha hradu</small></div></div><?php endif;?>
             </div>
             <div class="st-foot"><div class="st-rule"><i></i></div><div class="st-collection">SBÍRKA HRADY A ZÁMKY</div><p>Skutečný kámen s laserovým gravírováním</p>
               <div class="st-buy" aria-label="Neaktivní náhled tlačítka koupit"><?=stonio_icon('bag')?> Koupit kámen <span>›</span></div><small>Přejít do obchodu</small>

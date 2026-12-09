@@ -9,3 +9,7 @@ Neúplný nebo neověřený záznam dostává pracovní přehled dostupného tex
 Textový výsledek může obsahovat již existující dvojici obrázků v0.3. Oba soubory nadále potřebují správné rozměry a kontrolní součty. Neúplná volitelná dvojice je odmítnuta. Lidské, grafické a výrobní schválení se při příjmu výsledku obnovuje na neschváleno.
 
 Ověření proběhlo offline. Prošlo 32 scénářů PHP a dva cílené testy Pythonu ve STONIO. Automatické vizuální porovnání neproběhlo, protože nebyl dostupný prohlížeč Chromium. Placená API ani automatický deploy na Forpsi se nespouštěly. Při ruční aktualizaci je třeba nasadit Studio před restartem nového workeru.
+
+## Následné upřesnění automatického dokončení
+
+Uživatel požaduje automatické dohledávání a následně kartu z ověřeného obsahu i tehdy, když některý volitelný údaj nelze doložit. Aktuální Studio proto přijímá `complete` a `with_omissions`. Každé vynechané pole musí mít důvod, počet kol a nesmí současně obsahovat publikovaný text. Karta s výjimkami nemá prázdné oddíly ani prázdnou GPS. Neověřený pracovní stav zůstává oddělený a není úspěšnou zakázkou. Běžné vytvoření karty nevyžaduje ruční Pokračovat. Pokročilé opakování jednotlivého kroku zůstává volitelné. Lidské, grafické a výrobní brány se zachovávají.

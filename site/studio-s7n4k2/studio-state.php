@@ -83,6 +83,8 @@ function studio_error_text(?string $code): string {
         'budget_configuration_required' => 'Pro zvolený model chybí sazby nebo je rozpočet vypnutý.',
         'project_budget_exhausted' => 'Celkový rozpočet projektu nedovoluje další placený krok.',
         'budget_exhausted' => 'Úloha dosáhla limitu nákladů nebo počtu volání.',
+        'content_incomplete' => 'Zakázka není dokončená. Uložen je pracovní stav s důvody blokace.',
+        'no_new_evidence' => 'Cílené hledání nepřineslo další ověřitelné podklady. Chybějící údaje budou výslovně vynechány.',
         'previous_charge_uncertain' => 'Zaúčtování předchozího volání vyžaduje kontrolu.',
         'lease_lost' => 'Úloha byla zrušena nebo worker ztratil její vlastnictví.',
     ][$code ?? ''] ?? ($code ?? 'Neznámá chyba');
@@ -243,6 +245,31 @@ function studio_png(mixed $base64, array $metadata): ?string {
     return $info && $info[0] === 1024 && $info[1] === 1024 && $info[2] === IMAGETYPE_PNG ? $bytes : null;
 }
 
+function studio_declared_content(array $record): bool {
+    if (!isset($record['completeness'])) return true; // Archived protocol-3 deliveries.
+    if (!in_array($record['completeness'], ['complete','with_omissions'], true)) return false;
+    $omissions=$record['omissions']??[];
+    if (!is_array($omissions)||!array_is_list($omissions)||count($omissions)>10) return false;
+    $optional=['subtitle','municipality','region','country','history','story','highlights','trivia','gps','appearance'];
+    $declared=[];
+    foreach($omissions as $entry) {
+        if(!is_array($entry)||!in_array($entry['field']??null,$optional,true)
+           ||!is_string($entry['reason']??null)||trim($entry['reason'])===''||strlen($entry['reason'])>1600
+           ||!is_int($entry['attempts']??null)||$entry['attempts']<1||$entry['attempts']>3
+           ||isset($declared[$entry['field']])) return false;
+        $declared[$entry['field']]=true;
+    }
+    if(($record['completeness']==='with_omissions')!==($declared!==[])) return false;
+    // Work in progress is saved as a checkpoint, not a successful publishable card.
+    if(($record['status']??'')!=='ai_reviewed') return true;
+    if(!is_string($record['name']??null)||trim($record['name'])==='') return false;
+    foreach($optional as $field) {
+        $present=$field==='gps' ? isset($record['latitude'],$record['longitude']) : isset($record[$field]);
+        if(isset($declared[$field])===$present) return false;
+    }
+    return true;
+}
+
 function studio_result(array $job, mixed $result): ?array {
     if (!is_array($result)) {
         return null;
@@ -264,6 +291,12 @@ function studio_result(array $job, mixed $result): ?array {
         || ($record['schema_version'] ?? '') !== '0.3.0' || !studio_key($record['content_revision'] ?? null, 64)
         || !in_array($record['status'] ?? null, ['ai_reviewed', 'needs_review'], true))) {
         return null;
+    }
+    if($record !== null && !studio_declared_content($record)) return null;
+    // Older saved deliveries called any record a success. Normalize that without losing its checkpoint.
+    if (($record['status'] ?? '') === 'needs_review' && $outcome === 'success') {
+        $outcome = 'partial';
+        $error = ['code'=>'content_incomplete','stage'=>'review','retryable'=>false];
     }
     $manifest = $result['manifest'] ?? null;
     $assets = $result['assets'] ?? null;

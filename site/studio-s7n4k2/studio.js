@@ -3,7 +3,7 @@
 const stages = {
   research: 'Rešerše', gps: 'GPS agent', draft: 'Historik', review: 'Kontrolor',
   art: 'Grafické zadání', motif: 'Obrazový model', render: 'Vykreslení',
-  delivery: 'Doručení', export: 'Databáze',
+  delivery: 'Uložení výsledku nebo pracovního stavu', export: 'Databáze',
 };
 const stepStates = {
   checking: 'Čeká na ověření', running: 'Běží', done: 'Hotovo', reused: 'Použit uložený výsledek',
@@ -23,6 +23,8 @@ const errors = {
   budget_exhausted: 'Úloha dosáhla limitu nákladů nebo počtu volání.',
   previous_charge_uncertain: 'Zaúčtování předchozího volání vyžaduje kontrolu.',
   lease_lost: 'Úloha byla zrušena nebo worker ztratil její vlastnictví.',
+  content_incomplete: 'Zakázka není dokončená. Uložen je pracovní stav s důvody blokace.',
+  no_new_evidence: 'Další hledání nepřineslo podklady. Nedoložené údaje se výslovně vynechají.',
 };
 const timestamp = value => value ? new Date(value).toLocaleString('cs-CZ') : 'zatím bez kontaktu';
 const articles = [...document.querySelectorAll('[data-job]')];

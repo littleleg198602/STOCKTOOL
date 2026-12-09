@@ -135,3 +135,26 @@ check(str_contains($html,'archiv')&&str_contains($html,'job='.$archiveId.'&amp;a
     'archive uses original protected artwork URL');
 studio_atomic($private.'/'.$archiveId.'-stone.png','not a PNG');
 check(stonio_previous_preview($jobs,$current,str_repeat('9',24),$private)===null,'missing or corrupt archive image skipped');
+
+$working=$valid;$working['record']['status']='needs_review';
+$normalized=studio_result(['castle'=>'bezdez','mode'=>'resume','images'=>false],$working);
+check(($normalized['outcome']??'')==='partial'&&($normalized['error']['code']??'')==='content_incomplete',
+    'legacy incomplete success is stored as checkpoint rather than finished work');
+$omitted=$complete;
+unset($omitted['latitude'],$omitted['longitude'],$omitted['trivia']);
+$omitted+=['appearance'=>'Doložená podoba hradu.','schema_version'=>'0.3.0','status'=>'ai_reviewed',
+    'completeness'=>'with_omissions','omissions'=>[
+        ['field'=>'gps','reason'=>'Nepodařilo se získat nezávislé potvrzení.','attempts'=>2],
+        ['field'=>'trivia','reason'=>'Po cíleném hledání chybí doložená zajímavost.','attempts'=>2]]];
+check(studio_declared_content($omitted),'verified subset with explicit omission reasons is publishable');
+$unexplained=$omitted;array_pop($unexplained['omissions']);
+check(!studio_declared_content($unexplained),'undeclared missing field cannot masquerade as reviewed subset');
+$contradictory=$omitted;$contradictory['trivia']='Přesto zveřejněné nedoložené tvrzení.';
+check(!studio_declared_content($contradictory),'omitted content must actually be removed');
+ob_start();stonio_preview($omitted,[],str_repeat('9',24));$html=ob_get_clean();
+check(str_contains($html,'st-title')&&str_contains($html,'Nepodařilo se získat nezávislé potvrzení.')
+    &&!str_contains($html,'GPS:')&&!str_contains($html,'st-info st-trivia')&&!str_contains($html,'st-hero'),
+    'qualified text card omits missing rows and empty art panel while explaining why');
+ob_start();stonio_preview($omitted,[],str_repeat('9',24),$previous);$html=ob_get_clean();
+check(str_contains($html,'job='.$archiveId.'&amp;asset=stone')&&str_contains($html,'ze starší úlohy'),
+    'qualified card may preview archived illustration with explicit provenance');
