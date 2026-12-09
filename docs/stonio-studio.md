@@ -15,3 +15,5 @@ Aktualizaci připravte současně s Python workerem v0.3. Starý worker má pře
 Offline kontrola je `php tests/stonio_studio_test.php` a `node --check site/studio-s7n4k2/studio.js`. Je také součástí GitHub Actions pro změny modulu Studio.
 
 Funkční ověření doplněného GPS agenta provádí uživatel. Komit tohoto doplnění přeskakuje automatické testovací běhy. Kontrola přípravy zahrnuje čtení kódu a syntaxi.
+
+Studio nově zobrazuje společný limit projektu v Kč, započtené odhady a aktivní rezervace i zůstatek. Výchozí profil workeru je 2 500 Kč s cílem 2 000 hradů. Limit se eviduje napříč novými úlohami a opakováním. Pokud je nutné doplnit cenu jiného modelu nebo je limit vyčerpaný, Studio zobrazí českou zprávu. Dosažení cílové průměrné ceny včetně grafiky je předmětem uživatelského ověření.

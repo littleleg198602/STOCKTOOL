@@ -78,6 +78,30 @@ function studio_short(mixed $value): string {
     return is_string($value) ? substr($value, 0, 100) : '';
 }
 
+function studio_error_text(?string $code): string {
+    return [
+        'budget_configuration_required' => 'Pro zvolený model chybí sazby nebo je rozpočet vypnutý.',
+        'project_budget_exhausted' => 'Celkový rozpočet projektu nedovoluje další placený krok.',
+        'budget_exhausted' => 'Úloha dosáhla limitu nákladů nebo počtu volání.',
+        'previous_charge_uncertain' => 'Zaúčtování předchozího volání vyžaduje kontrolu.',
+        'lease_lost' => 'Úloha byla zrušena nebo worker ztratil její vlastnictví.',
+    ][$code ?? ''] ?? ($code ?? 'Neznámá chyba');
+}
+
+function studio_project_budget(mixed $value): array {
+    if (!is_array($value)) return [];
+    $out = [];
+    foreach (['limit_czk', 'accounted_czk', 'remaining_czk'] as $field) {
+        $number = $value[$field] ?? null;
+        if (!is_numeric($number) || !is_finite((float)$number) || (float)$number < 0) return [];
+        $out[$field] = (float)$number;
+    }
+    $target = $value['target_items'] ?? null;
+    if (!is_int($target) || $target < 1 || $target > 1000000) return [];
+    $out['target_items'] = $target;
+    return $out;
+}
+
 function studio_code(mixed $value): ?string {
     return is_string($value) && preg_match('/^[a-z0-9_]{1,60}$/D', $value) ? $value : null;
 }
@@ -291,6 +315,7 @@ function studio_worker(array &$state, array $input, array $items, string $privat
     }
     if ($action === 'claim') {
         $state['worker_seen'] = studio_time($now);
+        if ($budget = studio_project_budget($input['project_budget'] ?? null)) $state['project_budget'] = $budget;
         return [200, studio_claim($state, $items, $worker, $now)];
     }
     $id = $input['id'] ?? null;
@@ -309,6 +334,7 @@ function studio_worker(array &$state, array $input, array $items, string $privat
         if ($owned) {
             $job['lease_until'] = $now + STONIO_LEASE_SECONDS;
             $job['heartbeat'] = $state['worker_seen'] = studio_time($now);
+            if ($budget = studio_project_budget($input['project_budget'] ?? null)) $state['project_budget'] = $budget;
             if ($action === 'heartbeat') {
                 $job['progress'] = studio_public_progress($input['progress'] ?? []);
                 $job['usage'] = studio_usage($input['usage'] ?? []);
@@ -348,6 +374,7 @@ function studio_worker(array &$state, array $input, array $items, string $privat
     $job['status'] = $result['record'] === null ? 'error'
         : ($result['record']['status'] === 'ai_reviewed' ? 'review' : 'needs_review');
     $job['finished'] = $state['worker_seen'] = studio_time($now);
+    if ($budget = studio_project_budget($input['project_budget'] ?? null)) $state['project_budget'] = $budget;
     $job['finished_lease'] = $leaseHash;
     $job['delivery_id'] = $delivery;
     unset($job['lease'], $job['lease_until']);

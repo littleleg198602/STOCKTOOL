@@ -16,6 +16,14 @@ const jobStates = {
 const amounts = new Intl.NumberFormat('cs-CZ', {
   style: 'currency', currency: 'USD', maximumFractionDigits: 6,
 });
+const crowns = new Intl.NumberFormat('cs-CZ', { style: 'currency', currency: 'CZK' });
+const errors = {
+  budget_configuration_required: 'Pro zvolený model chybí sazby nebo je rozpočet vypnutý.',
+  project_budget_exhausted: 'Celkový rozpočet projektu nedovoluje další placený krok.',
+  budget_exhausted: 'Úloha dosáhla limitu nákladů nebo počtu volání.',
+  previous_charge_uncertain: 'Zaúčtování předchozího volání vyžaduje kontrolu.',
+  lease_lost: 'Úloha byla zrušena nebo worker ztratil její vlastnictví.',
+};
 const timestamp = value => value ? new Date(value).toLocaleString('cs-CZ') : 'zatím bez kontaktu';
 const articles = [...document.querySelectorAll('[data-job]')];
 const liveQuery = new URLSearchParams(location.search);
@@ -36,7 +44,7 @@ function update(article, live) {
     || ['queued', 'running'].includes(live.status);
   const progress = document.createElement('ul');
   for (const [stage, event] of Object.entries(live.progress)) {
-    row(progress, [stages[stage], stepStates[event.state], 'kolo ' + event.attempt, event.error]);
+    row(progress, [stages[stage], stepStates[event.state], 'kolo ' + event.attempt, errors[event.error] || event.error]);
   }
   article.querySelector('[data-progress]').replaceChildren(progress.childElementCount ? progress : '');
   const usage = document.createElement('ul');
@@ -73,6 +81,13 @@ async function refresh() {
     if (!response.ok) throw new Error('live');
     const data = await response.json();
     document.getElementById('worker-state').textContent = 'Poslední kontakt ' + timestamp(data.worker_seen);
+    const budget = data.project_budget;
+    document.getElementById('project-budget').textContent = budget
+      ? 'Celkový limit ' + crowns.format(budget.limit_czk)
+        + ' · odhad nákladů a rezervace ' + crowns.format(budget.accounted_czk)
+        + ' · zbývá ' + crowns.format(budget.remaining_czk)
+        + ' · cíl ' + budget.target_items + ' hradů'
+      : '';
     for (const article of articles) {
       const job = data.jobs[article.dataset.job];
       if (job) update(article, job);

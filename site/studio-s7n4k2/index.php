@@ -133,7 +133,7 @@ if (isset($_GET['live'])) {
                 'progress' => $j['progress'] ?? [], 'usage' => $j['usage'] ?? [],
             ];
         }
-        return ['jobs' => $jobs, 'worker_seen' => $s['worker_seen']];
+        return ['jobs' => $jobs, 'worker_seen' => $s['worker_seen'], 'project_budget' => $s['project_budget'] ?? null];
     }, false));
 }
 if (isset($_GET['asset'])) {
@@ -186,6 +186,7 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
     'Výrobně schváleno'=>count(studio_export($s, 'release', $private))] as $k=>$v):?>
     <div><small><?=esc($k)?></small><strong><?=$v?></strong></div><?php endforeach;?></div>
 <section><h2>Server agentů</h2><p id="worker-state">Poslední kontakt: <?=esc($s['worker_seen']??'nikdy')?></p>
+<p id="project-budget" role="status"></p>
 <p id="poll-status" role="status"></p></section>
 <section><h2>Nová úloha</h2><?=formstart('queue')?>
 <label>Hrad<select name="castle"><?php foreach($pilot as $i):?>
@@ -235,7 +236,7 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <details><summary>Úplný záznam a zdroje</summary><pre><?=esc(json_encode($r,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE))?></pre></details>
 <?php endif;?>
 <?php if(isset($j['error'])):$err=$j['error'];?><p class="job-error"><?=esc(is_array($err)
-    ?(($err['stage']??'worker').' · '.($err['code']??'').' · '.(!empty($err['retryable'])?'přechodná chyba':'vyžaduje kontrolu')):$err)?></p><?php endif;?>
+    ?(($labels[$err['stage']??'']??'Worker').' · '.studio_error_text($err['code']??null)):$err)?></p><?php endif;?>
 <?php if(!empty($j['asset_manifest'])):?><p>Grafika <?php foreach($j['asset_manifest'] as $key=>$asset):?>
 <span class="asset-state"><?=esc($key)?> · <?=esc($asset['status']??'')?></span><?php endforeach;?></p><?php endif;?>
 <div class="actions">
