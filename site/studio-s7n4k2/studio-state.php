@@ -273,7 +273,8 @@ function studio_result(array $job, mixed $result): ?array {
     }
     $expectsArt = in_array($job['mode'] ?? '', ['motif', 'render'], true)
         || (($job['images'] ?? false) === true && in_array($job['mode'] ?? 'resume', ['resume', 'repair'], true));
-    if (($expectsArt && count($manifest) !== 2) || (!$expectsArt && $manifest)) {
+    if (($expectsArt && count($manifest) !== 2)
+        || (!$expectsArt && $manifest && count($manifest) !== 2)) {
         return null;
     }
     $decoded = [];
@@ -296,6 +297,8 @@ function studio_result(array $job, mixed $result): ?array {
         && ($record['status'] ?? null) === 'ai_reviewed' && count($decoded) !== 2)) {
         return null;
     }
+    // Text steps may carry an already saved pair, with the same checks as a graphics delivery.
+    if (!$expectsArt && $manifest && count($decoded) !== 2) return null;
     if ($record !== null) {
         $record['asset_manifest'] = $manifest;
         $record['human_reviewed'] = false;

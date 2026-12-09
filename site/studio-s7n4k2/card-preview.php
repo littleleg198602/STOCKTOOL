@@ -1,7 +1,66 @@
 <?php
 declare(strict_types=1);
 // Presentation only. Called exclusively from the authenticated studio.
-function stonio_preview(array $record,array $job,string $id): void {
+function stonio_card_missing(array $record): array {
+    $missing=[];
+    foreach(['name'=>'Název','subtitle'=>'Podtitul','municipality'=>'Obec','region'=>'Kraj',
+             'country'=>'Země','trivia'=>'Věděli jste?'] as $key=>$label) {
+        if(!is_string($record[$key]??null)||trim($record[$key])==='') $missing[]=$label;
+    }
+    foreach(['history'=>'Dějiny','story'=>'Příběh','highlights'=>'Co si prohlédnout'] as $key=>$label) {
+        foreach(['heading','text'] as $part) {
+            if(!is_string($record[$key][$part]??null)||trim($record[$key][$part])==='') {
+                $missing[]=$label;break;
+            }
+        }
+    }
+    if(!is_numeric($record['latitude']??null)||!is_numeric($record['longitude']??null)
+       ||!is_finite((float)$record['latitude'])||!is_finite((float)$record['longitude'])
+       ||abs((float)$record['latitude'])>90||abs((float)$record['longitude'])>180) $missing[]='GPS';
+    return $missing;
+}
+
+function stonio_previous_preview(array $jobs,array $current,string $id,string $private): ?array {
+    // Archived images remain separate from the new record and all approval gates.
+    foreach(array_reverse($jobs,true) as $key=>$candidate) {
+        if((string)$key===$id||($candidate['castle']??null)!==($current['castle']??null)
+           ||!in_array($candidate['status']??'',['review','approved','needs_review'],true)
+           ||strcmp((string)($candidate['created']??''),(string)($current['created']??''))>0
+           ||!is_array($candidate['record']??null)||stonio_card_missing($candidate['record'])
+           ||empty($candidate['assets']['stone'])||!studio_key($key,24)) continue;
+        $path=$private.'/'.$key.'-stone.png';
+        if(!is_file($path)||filesize($path)>4_000_000) continue;
+        $image=@getimagesize($path);
+        if(!$image||$image[2]!==IMAGETYPE_PNG) continue;
+        if(($candidate['record']['schema_version']??'')==='0.3.0'
+           &&!studio_art_valid($candidate,$private,$key)) continue;
+        return ['id'=>$key,'job'=>$candidate];
+    }
+    return null;
+}
+
+function stonio_preview(array $record,array $job,string $id,?array $previous=null): void {
+    $missing=stonio_card_missing($record);
+    if(empty($job['assets']['stone'])) $missing[]='Grafika kamene';
+    $pending=($record['schema_version']??'')==='0.3.0'&&($record['status']??'')!=='ai_reviewed';
+    if($missing||$pending) {
+        ?>
+        <div class="stonio-draft" role="region" aria-label="Rozpracovaná karta">
+          <h4><?=esc($record['name']??'Karta')?> · rozpracováno</h4>
+          <p>Výsledek čeká na doplnění nebo kontrolu. Sběratelský náhled bude dostupný po dokončení textu a grafiky.</p>
+          <?php if($missing):?><p><strong>Zbývá doplnit</strong> <?=esc(implode(' · ',$missing))?></p><?php endif;?>
+          <dl><?php foreach(['subtitle'=>'Podtitul','history'=>'Dějiny','story'=>'Příběh','highlights'=>'Co si prohlédnout','trivia'=>'Věděli jste?'] as $key=>$label):
+              $text=$record[$key]??'';if(is_array($text))$text=$text['text']??'';
+              if(!is_string($text)||trim($text)==='')continue;?>
+              <dt><?=esc($label)?></dt><dd><?=esc($text)?></dd>
+          <?php endforeach;?></dl>
+          <?php if($previous):?><details><summary>Poslední úplná karta s uloženou grafikou · archiv</summary>
+            <p>Starší náhled pro porovnání. Jeho text a grafika se nepřenášejí do nového záznamu ani do výrobního schválení.</p>
+            <?php stonio_preview($previous['job']['record'],$previous['job'],(string)$previous['id']);?>
+          </details><?php endif;?>
+        </div>
+        <?php return;
+    }
     $name=(string)($record['name']??'');
     $subtitle=(string)($record['subtitle']??'');
     $rarity=strtoupper((string)($record['rarity']??'UNASSIGNED'));
@@ -14,11 +73,13 @@ function stonio_preview(array $record,array $job,string $id): void {
     ?>
     <div class="stonio-previews">
       <h4>Náhled sběratelských karet</h4>
-      <p class="stonio-note">Šablona STONIO v0.2 · existující data a grafika · bez dalšího volání AI. Vzácnost zatím podle záznamu, prodej a sdílení pouze náhled.</p>
+      <p class="stonio-note">STONIO v0.3 · náhled podle dodané grafické předlohy · uložená grafika bez dalšího volání AI. Prodej a sdílení jsou ukázkou vzhledu.</p>
+      <?php if(($record['schema_version']??'')==='0.3.0'):?><p class="stonio-note">Vzhled kamene vyžaduje vizuální schválení podle předlohy. Dokončený výpočet ani AI kontrola neznamenají schválenou grafiku.</p><?php endif;?>
+      <?php if(($record['id']??'')==='bezdez'):?><p class="stonio-note">Fotografie pozadí <a href="https://commons.wikimedia.org/wiki/File:Bezd%C4%9Bz_castle.JPG">Lovecz · public domain</a>. Schválení pro výrobu probíhá samostatně.</p><?php endif;?>
       <?php if(!$hasStone):?><p class="stonio-note">Grafika zatím není k dispozici. Zobrazen je pouze textový návrh.</p><?php endif;?>
       <div class="stonio-layout">
         <div class="stonio-column"><p class="stonio-caption">Karta do sbírky · 1:1</p>
-          <div class="stonio-card stonio-square">
+          <div class="stonio-card stonio-square" data-castle="<?=esc($record['id']??'')?>">
             <div class="st-head"><b>STONIO</b><span class="st-rarity"><?=stonio_icon('star')?> <?=esc($rarity)?></span></div>
             <div class="st-square-art"><?php if($hasStone):?><img src="<?=esc($stone)?>" alt="<?=esc('Ilustrace kamene – '.$name)?>"><?php else:?><span class="st-placeholder">Grafika kamene</span><?php endif;?></div>
             <div class="st-square-title"><div class="st-name"><?=esc($name)?></div><div class="st-subtitle"><?=esc($subtitle)?></div><div class="st-rule"><i></i></div></div>
@@ -26,10 +87,9 @@ function stonio_preview(array $record,array $job,string $id): void {
           <p class="stonio-note">Náhled pro inventář hry</p>
         </div>
         <div class="stonio-column"><p class="stonio-caption">Detailní karta</p>
-          <div class="stonio-card stonio-detail">
+          <div class="stonio-card stonio-detail" data-castle="<?=esc($record['id']??'')?>">
             <div class="st-head"><b>STONIO</b><span class="st-rarity"><?=stonio_icon('star')?> <?=esc($rarity)?></span></div>
             <div class="st-hero">
-              <svg class="st-landscape" viewBox="0 0 480 250" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="sky-<?=esc($id)?>" x2="0" y2="1"><stop stop-color="#7eb0c7"/><stop offset="1" stop-color="#f6e5bb"/></linearGradient></defs><rect width="480" height="250" fill="url(#sky-<?=esc($id)?>)"/><path d="M0 146 Q48 91 105 130 T216 113 Q271 77 333 128 T480 101V250H0Z" fill="#80957a"/><path d="M0 183 Q85 122 163 166 T305 154 T480 141V250H0Z" fill="#4d7350"/><path d="M0 217 Q84 184 173 213 T343 192 T480 206V250H0Z" fill="#304e32"/></svg>
               <?php if($hasStone):?><img src="<?=esc($stone)?>" alt="<?=esc('Ilustrace kamene – '.$name)?>"><?php else:?><span class="st-placeholder">Grafika kamene</span><?php endif;?>
             </div>
             <div class="st-title"><div class="st-name"><?=esc($name)?></div><div class="st-rule"><i></i></div><div class="st-subtitle"><?=esc($subtitle)?></div></div>
@@ -44,7 +104,7 @@ function stonio_preview(array $record,array $job,string $id): void {
             <div class="st-foot"><div class="st-rule"><i></i></div><div class="st-collection">SBÍRKA HRADY A ZÁMKY</div><p>Skutečný kámen s laserovým gravírováním</p>
               <div class="st-buy" aria-label="Neaktivní náhled tlačítka koupit"><?=stonio_icon('bag')?> Koupit kámen <span>›</span></div><small>Přejít do obchodu</small>
               <div class="st-share" aria-label="Neaktivní náhled tlačítka sdílet"><?=stonio_icon('share')?> Sdílet s přáteli</div>
-              <small>Koncept STONIO · ilustrativní krajina</small>
+              <small>Náhled STONIO · schválení textu, grafiky a výroby samostatně</small>
             </div>
           </div>
         </div>

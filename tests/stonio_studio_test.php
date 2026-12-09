@@ -97,3 +97,41 @@ check((studio_result($assetJob, $graphic)['manifest']['stone']['status'] ?? '') 
 
 studio_atomic($private.'/'.$id.'-engraving.png', str_repeat('x', strlen($png)));
 check(!studio_export($state,'release',$private), 'altered on-disk asset blocks release');
+
+// Saved artwork may accompany a text step. It still needs both valid hashes and fresh approvals.
+$textJob = ['mode'=>'gps','images'=>false,'castle'=>'bezdez'];
+$graphic['outcome']='success';$graphic['error']=null;
+$graphic['manifest']=['stone'=>$metadata,'engraving'=>$metadata];
+$graphic['assets']=['stone'=>base64_encode($png),'engraving'=>base64_encode($png)];
+$carried=studio_result($textJob,$graphic);
+check(count($carried['decoded']??[])===2 && $carried['record']['art_reviewed']===false
+    && $carried['record']['engraving_production_ready']===false, 'saved artwork travels with text without approval');
+unset($graphic['manifest']['engraving'],$graphic['assets']['engraving']);
+check(studio_result($textJob,$graphic)===null,'partial optional artwork rejected');
+
+require_once __DIR__.'/../site/studio-s7n4k2/card-preview.php';
+function esc(mixed $value): string {return htmlspecialchars((string)$value,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+$complete=['id'=>'bezdez','name'=>'Bezděz','subtitle'=>'Královský hrad','municipality'=>'Bezděz',
+    'region'=>'Liberecký kraj','country'=>'Česko','trivia'=>'Ukázkový text.',
+    'latitude'=>50.53904,'longitude'=>14.71989];
+foreach(['history','story','highlights'] as $field) $complete[$field]=['heading'=>'Nadpis','text'=>'Doložený text.'];
+check(stonio_card_missing($complete)===[],'complete card fields detected');
+$incomplete=['id'=>'bezdez','name'=>'<Bezděz>','status'=>'needs_review','schema_version'=>'0.3.0'];
+ob_start();stonio_preview($incomplete,[],str_repeat('1',24));$html=ob_get_clean();
+check(str_contains($html,'rozpracováno')&&str_contains($html,'&lt;Bezděz&gt;')
+    &&!str_contains($html,'Koupit kámen')&&!str_contains($html,'st-hero'), 'incomplete record is escaped draft without empty collector card');
+$archiveId=str_repeat('8',24);
+studio_atomic($private.'/'.$archiveId.'-stone.png',$png);
+$archive=['castle'=>'bezdez','status'=>'review','created'=>'2026-12-09T10:00:00+00:00',
+          'record'=>$complete,'assets'=>['stone'=>true]];
+$current=['castle'=>'bezdez','created'=>'2026-12-09T11:00:00+00:00'];
+$jobs=[$archiveId=>$archive];$before=$jobs;
+$previous=stonio_previous_preview($jobs,$current,str_repeat('9',24),$private);
+check(($previous['id']??null)===$archiveId&&$jobs===$before, 'archived full card found without modifying stored data');
+check(stonio_previous_preview($jobs,['castle'=>'kost']+$current,str_repeat('9',24),$private)===null,
+    'other castle artwork never substituted');
+ob_start();stonio_preview($incomplete,[],str_repeat('9',24),$previous);$html=ob_get_clean();
+check(str_contains($html,'archiv')&&str_contains($html,'job='.$archiveId.'&amp;asset=stone'),
+    'archive uses original protected artwork URL');
+studio_atomic($private.'/'.$archiveId.'-stone.png','not a PNG');
+check(stonio_previous_preview($jobs,$current,str_repeat('9',24),$private)===null,'missing or corrupt archive image skipped');
