@@ -45,9 +45,24 @@ $bad = ['outcome'=>'error','record'=>$record,'error'=>['stage'=>'draft','code'=>
 $finish = $envelope + ['action'=>'finish','delivery_id'=>str_repeat('e',64)];
 [$status, ] = studio_worker($state, $finish + ['result'=>$bad], $items, $private, $now);
 check($status === 422 && $state['jobs'][$id]['status'] === 'running', 'ambiguous result rejected');
+$work = ['workflow_version'=>'0.4.0','article'=>'Pracovní přehled <script>test</script>',
+         'roles'=>[['role'=>'author','model'=>'offline','turns'=>[['answer'=>'Uložená odpověď']]]]];
+$record['author_work'] = $work;
 $valid = ['outcome'=>'success','record'=>$record,'error'=>null,'manifest'=>[],'assets'=>[]];
 [$status, $receipt] = studio_worker($state, $finish + ['result'=>$valid], $items, $private, $now);
 check($status === 200 && $receipt['receipt'] === 'stored' && $receipt['id'] === $id, 'checked receipt');
+check(!isset($state['jobs'][$id]['record']['author_work'])
+    && studio_author_work($state['jobs'][$id], $private, $id) === $work,
+    'conversation is stored privately outside the main job state');
+$workPath = $private.'/'.$id.'-author-work.json';
+$workBytes = file_get_contents($workPath);
+studio_atomic($workPath, '{}');
+check(studio_author_work($state['jobs'][$id], $private, $id) === null,
+    'conversation hash rejects changed archive contents');
+studio_atomic($workPath, $workBytes);
+check(studio_author_work($state['jobs'][$id], $private, '../invalid') === null,
+    'conversation path requires a valid job identifier');
+
 [, $receipt] = studio_worker($state, $finish + ['result'=>$valid], $items, $private, $now);
 check($receipt['receipt'] === 'already_stored', 'delivery idempotent');
 check(!studio_export($state,'human',$private) && !studio_export($state,'release',$private), 'AI cannot approve release');
