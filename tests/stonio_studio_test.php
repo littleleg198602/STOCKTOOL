@@ -134,7 +134,7 @@ check(stonio_card_missing($complete)===[],'complete card fields detected');
 $incomplete=['id'=>'bezdez','name'=>'<Bezděz>','status'=>'needs_review','schema_version'=>'0.3.0'];
 ob_start();stonio_preview($incomplete,[],str_repeat('1',24));$html=ob_get_clean();
 check(str_contains($html,'rozpracováno')&&str_contains($html,'&lt;Bezděz&gt;')
-    &&!str_contains($html,'Koupit kámen')&&!str_contains($html,'st-hero'), 'incomplete record is escaped draft without empty collector card');
+    &&str_contains($html,'stonio-detail')&&!str_contains($html,'st-hero'), 'incomplete record keeps an escaped working card visible');
 $archiveId=str_repeat('8',24);
 studio_atomic($private.'/'.$archiveId.'-stone.png',$png);
 $archive=['castle'=>'bezdez','status'=>'review','created'=>'2026-12-09T10:00:00+00:00',
@@ -168,8 +168,8 @@ $contradictory=$omitted;$contradictory['trivia']='Přesto zveřejněné nedolož
 check(!studio_declared_content($contradictory),'omitted content must actually be removed');
 ob_start();stonio_preview($omitted,[],str_repeat('9',24));$html=ob_get_clean();
 check(str_contains($html,'st-title')&&str_contains($html,'Nepodařilo se získat nezávislé potvrzení.')
-    &&!str_contains($html,'GPS:')&&!str_contains($html,'st-info st-trivia')&&!str_contains($html,'st-hero'),
-    'qualified text card omits missing rows and empty art panel while explaining why');
+    &&str_contains($html,'GPS: Souřadnice zatím nejsou k dispozici.')&&str_contains($html,'st-info st-trivia')&&!str_contains($html,'st-hero'),
+    'unavailable values remain explicit marked rows in the working card');
 ob_start();stonio_preview($omitted,[],str_repeat('9',24),$previous);$html=ob_get_clean();
 check(str_contains($html,'job='.$archiveId.'&amp;asset=stone')&&str_contains($html,'ze starší úlohy'),
     'qualified card may preview archived illustration with explicit provenance');
@@ -201,3 +201,32 @@ $blockedReturn=['jobs'=>['old'=>['castle'=>'bezdez','status'=>'review','record'=
     'active'=>['castle'=>'bezdez','status'=>'queued']]];
 check(!studio_return_for_repair($blockedReturn,'old',$now) && count($blockedReturn['jobs'])===2
     && $blockedReturn['jobs']['old']['status']==='review','active task prevents duplicate return without losing state');
+
+// A rejected saved story must remain visible with its own explicit warning.
+$reviewCard=$complete;
+unset($reviewCard['story'],$reviewCard['latitude'],$reviewCard['longitude']);
+$story='Původní návrh příběhu o erbovním znamení <script>test</script>.';
+$reviewCard['omissions']=[['field'=>'story','reason'=>'Citace zatím nepotvrzuje erbovní znamení.'],
+    ['field'=>'gps','reason'=>'Mapa neposkytla ověřený bod.']];
+$reviewCard['omitted_drafts']=[['field'=>'story','claims'=>[['text'=>$story,'evidence_ids'=>['missing']]]]];
+$before=$reviewCard;
+ob_start();stonio_preview($reviewCard,[],str_repeat('9',24));$html=ob_get_clean();
+check(str_contains($html,esc($story))&&str_contains($html,'⚠ Neověřeno — zkontrolovat ručně')
+    &&str_contains($html,'Citace zatím nepotvrzuje erbovní znamení.')
+    &&$reviewCard===$before,'rejected story stays in card with escaped text and per-field warning');
+$reviewCard['gps_diagnostics']['browser']=['point'=>['latitude'=>50.53904,'longitude'=>14.71989],
+    'url'=>'https://www.google.com/maps/place/test/'];
+ob_start();stonio_preview($reviewCard,[],str_repeat('9',24));$html=ob_get_clean();
+check(str_contains($html,'GPS: 50.53904° N, 14.71989° E')
+    &&str_contains($html,'Mapa neposkytla ověřený bod.'),'observed unverified GPS stays visible with warning');
+$raw=$reviewCard;
+unset($raw['omitted_drafts']);
+$raw['author_work']=['roles'=>[['role'=>'author','turns'=>[['answer'=>json_encode(['draft'=>['fields'=>[
+    ['field'=>'story','claims'=>[['text'=>$story]]]]]],JSON_UNESCAPED_UNICODE)]]]]];
+ob_start();stonio_preview($raw,[],str_repeat('9',24));$html=ob_get_clean();
+check(str_contains($html,esc($story)),'legacy archived author response restores missing story without a model call');
+$reviewCard['gps_diagnostics']['browser']=['last_observation'=>[
+    'heading'=>'Hrad Bezděz','url'=>'https://www.google.com/maps/place/Hrad+Bezd%C4%9Bz/data=!4m2!3d50.53904!4d14.71989']];
+ob_start();stonio_preview($reviewCard,[],str_repeat('9',24));$html=ob_get_clean();
+check(str_contains($html,'GPS: 50.53904° N, 14.71989° E')
+    &&str_contains($html,'Mapa neposkytla ověřený bod.'),'observed map URL supplies an explicitly unverified preview point');
