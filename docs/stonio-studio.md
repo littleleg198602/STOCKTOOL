@@ -27,3 +27,9 @@ Vrácení textu neobjednává další grafiku (`images=false`). Formulář uvád
 Přihlášení, CSRF, token workeru, soukromé soubory a oddělená lidská/grafická/výrobní schválení se nemění. Změna vyžaduje ruční aktualizaci webu; commit ani ověření nespouštějí Forpsi deploy.
 
 Ověření přípravy: syntaxe obou PHP souborů a rozšířeného testovacího souboru prošla parserem PHP 8.2 (`php-parser`). Nativní PHP v přípravném prostředí nebylo dostupné, proto nebyl spuštěn `php -l` ani sada stavových scénářů. Přidané offline scénáře v `tests/stonio_studio_test.php` pokrývají zařazení a převzetí opravy workerem, uchování archivu, zákaz nové grafiky, opakovaný POST, starý vrácený záznam, novou kontrolu úplného textu a kolizi s aktivní úlohou. Živý web, placené AI ani automatické nasazení nebyly spuštěny.
+
+## Rozhovor autora a kontrolora ve v0.4
+
+Větev `dev/stonio-v0.4` zobrazuje doplňkovou část záznamu `author_work`. Obsahuje verzi průchodu, souvislý pracovní přehled, použitý model, jednotlivé odpovědi, výtky a zdrojové odkazy. Text odpovědí se vykresluje jako escapovaný text uvnitř rozbalovacího panelu. Stav ověření a schválení se odvozuje ze stávajícího výsledku karty. Worker ukládá úplný rozhovor také místně a dodává jej s výsledkem úlohy. Protokol doručení je 3 a schéma záznamu 0.3.0. Aktualizaci modulu provádí uživatel stávajícím ručním postupem.
+
+Při doručení se rozhovor uloží do soukromého souboru podle ID úlohy. Hlavní stav úloh obsahuje jeho kontrolní součet. Přihlášená stránka načítá rozhovor podle ID úlohy a ověří hash. Úplný záznam zobrazený ve Studiu jej znovu připojí k exportu pro diagnostiku. Záloha soukromé složky zahrnuje také tyto soubory.
