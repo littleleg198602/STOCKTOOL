@@ -232,6 +232,26 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <a href="<?=esc($ref['source'])?>">Fotografie a podmínky použití</a></p><?php endif;?>
 <?php if(!empty($r['review_issues'])):?><ul><?php foreach($r['review_issues'] as $issue):?>
 <li><?=esc(is_array($issue)?(($issue['field']??'').' · '.($issue['reason']??'')):$issue)?></li><?php endforeach;?></ul><?php endif;?>
+<?php $work=studio_author_work($j,$private,(string)$id);if(is_array($work)&&!empty($work['roles'])):?>
+<details><summary>Návrh a rozhovor AI · <?=esc($work['workflow_version']??'')?></summary>
+<?php if(is_string($work['article']??null)&&$work['article']!==''):?>
+<h4>Pracovní návrh autora</h4>
+<p><?=nl2br(esc($work['article']))?></p>
+<p>Stav ověření textu je uveden u výsledné karty.</p>
+<?php endif;foreach($work['roles'] as $role):if(!is_array($role))continue;?>
+<h4><?=($role['role']??'')==='author'?'Autor':'Kontrolor'?> · <?=esc($role['model']??'')?></h4>
+<?php foreach(($role['turns']??[]) as $turn):if(!is_array($turn))continue;?>
+<details><summary><?=esc($turn['at']??'')?> · <?=esc(($turn['question']??'')?:'Posouzení nebo úprava návrhu')?></summary>
+<?php if(($turn['status']??'completed')!=='completed'):?><p>Odpověď zůstala nedokončená.</p><?php endif;?>
+<?php if(!empty($turn['findings'])):?><p>Zadání opravy</p>
+<pre><?=esc(json_encode($turn['findings'],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT|JSON_INVALID_UTF8_SUBSTITUTE))?></pre><?php endif;?>
+<pre><?=esc($turn['answer']??'')?></pre>
+<?php if(!empty($turn['sources'])):?><ul><?php foreach($turn['sources'] as $source):
+if(!is_string($source)||!str_starts_with($source,'https://'))continue;?>
+<li><a href="<?=esc($source)?>"><?=esc($source)?></a></li>
+<?php endforeach;?></ul><?php endif;?></details>
+<?php endforeach;endforeach;?></details>
+<?php endif;?>
 <?php if(!empty($r['source_diagnostics'])):?><details><summary>Diagnostika ověřování zdrojů</summary>
 <pre><?=esc(json_encode($r['source_diagnostics'],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT|JSON_INVALID_UTF8_SUBSTITUTE))?></pre></details><?php endif;?>
 <?php if(!empty($r['gps_diagnostics'])):?><details><summary>Zdroj a kontrola GPS · mapový prohlížeč</summary>
@@ -240,7 +260,7 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <ul><?php foreach($r['evidence'] as $item):?><li><strong><?=esc($item['field']??'')?> · <?=esc($item['evidence_id']??'')?></strong>
 <?=esc($item['excerpt']??'')?> <?php if(str_starts_with((string)($item['url']??''),'https://')):?>
 <a href="<?=esc($item['url'])?>"><?=esc($item['publisher']??'Zdroj')?></a><?php endif;?></li><?php endforeach;?></ul></details><?php endif;?>
-<details><summary>Úplný záznam a zdroje</summary><pre><?=esc(json_encode($r,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE))?></pre></details>
+<details><summary>Úplný záznam a zdroje</summary><pre><?=esc(json_encode($work?array_merge($r,['author_work'=>$work]):$r,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE))?></pre></details>
 <?php endif;?>
 <?php if(isset($j['error'])):$err=$j['error'];?><p class="job-error"><?=esc(is_array($err)
     ?(($labels[$err['stage']??'']??'Worker').' · '.studio_error_text($err['code']??null)):$err)?></p><?php endif;?>
