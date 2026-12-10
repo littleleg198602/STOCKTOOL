@@ -165,7 +165,7 @@ require_once __DIR__.'/card-preview.php';
 $csrf=esc($_SESSION['csrf']);
 function formstart(string $action): string {global $csrf;return '<form method="post"><input type="hidden" name="csrf" value="'.$csrf.'"><input type="hidden" name="action" value="'.esc($action).'">';}
 ?>
-<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>STONIO | Agent Studio</title><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="cards.css?v=3-sources-v2"></head><body>
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>STONIO | Agent Studio</title><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="cards.css?v=4-review-warnings"></head><body>
 <main><header><span>STONIO / PRIVATE WORKSPACE</span><h1>Agent Studio</h1><p>Hrady České republiky · tvorba sběratelských kamenů</p></header>
 <?php if(!$authorized): ?><section class="login"><h2>Přihlášení</h2><p><?=esc($message)?></p><?=formstart('login')?><label>Heslo STONIO<input type="password" name="password" autocomplete="current-password" required></label><button>Přihlásit se</button></form></section>
 <?php else:
@@ -221,8 +221,10 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <div class="gates"><span>AI <?=($r['status']??'')==='ai_reviewed'?'✓':'čeká'?></span>
 <span>Text <?= $human?'✓':'čeká'?></span><span>Grafika <?= $art?'✓':'čeká'?></span>
 <span>Výroba <?= $production?'✓':'čeká'?></span><?php if(!$fresh):?><span>Archiv v0.2</span><?php endif;?></div>
-<?php if(!empty($r['omissions'])):?><p>Karta obsahuje výslovně vynechané údaje s uvedenými důvody. Ostatní tvrzení podléhají AI kontrole.</p><?php endif;?>
-<?php stonio_preview($r,$j,(string)$id,stonio_previous_preview($s['jobs'],$j,(string)$id,$private));?>
+<?php if(!empty($r['omissions'])||!empty($r['preview_issues'])):?><p>Údaje označené ⚠ vyžadují ruční kontrolu. U každého je uveden důvod.</p><?php endif;?>
+<?php $work=studio_author_work($j,$private,(string)$id);
+$previewRecord=$work?array_merge($r,['author_work'=>$work]):$r;
+stonio_preview($previewRecord,$j,(string)$id,stonio_previous_preview($s['jobs'],$j,(string)$id,$private));?>
 <div class="gallery"><?php foreach(STONIO_ASSETS as $asset):if(!empty($j['assets'][$asset])):?>
 <figure><img alt="<?=esc($asset)?>" src="?job=<?=esc($id)?>&amp;asset=<?=esc($asset)?>">
 <figcaption><?=$asset==='stone'?'Kámen':'Koncept gravírování'?></figcaption></figure>
@@ -232,7 +234,7 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
 <a href="<?=esc($ref['source'])?>">Fotografie a podmínky použití</a></p><?php endif;?>
 <?php if(!empty($r['review_issues'])):?><ul><?php foreach($r['review_issues'] as $issue):?>
 <li><?=esc(is_array($issue)?(($issue['field']??'').' · '.($issue['reason']??'')):$issue)?></li><?php endforeach;?></ul><?php endif;?>
-<?php $work=studio_author_work($j,$private,(string)$id);if(is_array($work)&&!empty($work['roles'])):?>
+<?php if(is_array($work)&&!empty($work['roles'])):?>
 <details><summary>Návrh a rozhovor AI · <?=esc($work['workflow_version']??'')?></summary>
 <?php if(is_string($work['article']??null)&&$work['article']!==''):?>
 <h4>Pracovní návrh autora</h4>
