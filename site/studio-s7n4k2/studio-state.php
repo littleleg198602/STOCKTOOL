@@ -272,6 +272,18 @@ function studio_png(mixed $base64, array $metadata): ?string {
     return $info && $info[0] === 1024 && $info[1] === 1024 && $info[2] === IMAGETYPE_PNG ? $bytes : null;
 }
 
+function studio_author_work(array $job, string $private, string $id): ?array {
+    if (is_array($job['record']['author_work'] ?? null)) return $job['record']['author_work'];
+    $expected = $job['author_work_sha256'] ?? null;
+    if (!studio_key($id, 24) || !studio_key($expected, 64)) return null;
+    $path = $private.'/'.$id.'-author-work.json';
+    if (!is_file($path)) return null;
+    $bytes = file_get_contents($path);
+    if ($bytes === false || !hash_equals($expected, hash('sha256', $bytes))) return null;
+    $work = json_decode($bytes, true);
+    return is_array($work) ? $work : null;
+}
+
 function studio_declared_content(array $record): bool {
     if (!isset($record['completeness'])) return true; // Archived protocol-3 deliveries.
     if (!in_array($record['completeness'], ['complete','with_omissions'], true)) return false;
@@ -426,6 +438,13 @@ function studio_worker(array &$state, array $input, array $items, string $privat
     foreach ($result['decoded'] as $name => $bytes) {
         studio_atomic($private.'/'.$id.'-'.$name.'.png', $bytes);
         $job['assets'][$name] = true;
+    }
+    if (is_array($result['record']['author_work'] ?? null)) {
+        $workBytes = json_encode($result['record']['author_work'],
+            JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+        studio_atomic($private.'/'.$id.'-author-work.json', $workBytes);
+        $job['author_work_sha256'] = hash('sha256', $workBytes);
+        unset($result['record']['author_work']);
     }
     $job['record'] = $result['record'];
     $job['error'] = $result['error'];
