@@ -17,3 +17,13 @@ Offline kontrola je `php tests/stonio_studio_test.php` a `node --check site/stud
 Funkční ověření doplněného GPS agenta provádí uživatel. Komit tohoto doplnění přeskakuje automatické testovací běhy. Kontrola přípravy zahrnuje čtení kódu a syntaxi.
 
 Studio nově zobrazuje společný limit projektu v Kč, započtené odhady a aktivní rezervace i zůstatek. Výchozí profil workeru je 2 500 Kč s cílem 2 000 hradů. Limit se eviduje napříč novými úlohami a opakováním. Pokud je nutné doplnit cenu jiného modelu nebo je limit vyčerpaný, Studio zobrazí českou zprávu. Dosažení cílové průměrné ceny včetně grafiky je předmětem uživatelského ověření.
+
+## Automatické vrácení textu k opravě (10. 12. 2026)
+
+Původní akce „Vrátit k opravě“ pouze změnila stav výsledku na `rejected` a nevytvářela žádnou úlohu pro worker. Proto se po kliknutí nic dalšího nedělo. Akce nově v témže zamčeném zápisu založí navazující úlohu s odkazem na původní záznam. Pokud má karta vynechané údaje nebo výtky, použije `repair`; u úplného textu tlačítko výslovně nabízí novou AI kontrolu (`review`). Opravený výsledek má vlastní nové schvalování, původní text a obrázky zůstávají archivem.
+
+Vrácení textu neobjednává další grafiku (`images=false`). Formulář uvádí, že navazující AI kroky mohou čerpat běžný rozpočet, a vyžaduje spuštěný worker. Opakované odeslání stejného požadavku používá existující navazující úlohu. Pokud pro hrad již běží jiná úloha, nová se nevytvoří a původní stav se nezmění. Dříve vrácený záznam bez navazující úlohy lze po aktualizaci odeslat znovu tlačítkem. Rodič zobrazuje odkaz na navazující úlohu v nejnovější stránce seznamu.
+
+Přihlášení, CSRF, token workeru, soukromé soubory a oddělená lidská/grafická/výrobní schválení se nemění. Změna vyžaduje ruční aktualizaci webu; commit ani ověření nespouštějí Forpsi deploy.
+
+Ověření přípravy: syntaxe obou PHP souborů a rozšířeného testovacího souboru prošla parserem PHP 8.2 (`php-parser`). Nativní PHP v přípravném prostředí nebylo dostupné, proto nebyl spuštěn `php -l` ani sada stavových scénářů. Přidané offline scénáře v `tests/stonio_studio_test.php` pokrývají zařazení a převzetí opravy workerem, uchování archivu, zákaz nové grafiky, opakovaný POST, starý vrácený záznam, novou kontrolu úplného textu a kolizi s aktivní úlohou. Živý web, placené AI ani automatické nasazení nebyly spuštěny.

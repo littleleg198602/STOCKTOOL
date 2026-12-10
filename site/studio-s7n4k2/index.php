@@ -102,9 +102,8 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
           if (in_array($action, ['approve', 'approve_art', 'approve_production'], true)) {
               return studio_apply_approval($job, $action, time(), $private, $id);
           }
-          if ($action === 'reject' && in_array($job['status'], ['review', 'needs_review', 'approved'], true)) {
-              $job['status'] = 'rejected';
-              return true;
+          if ($action === 'reject') {
+              return studio_return_for_repair($s, $id, time());
           }
           if ($action === 'abandon' && in_array($job['status'], ['queued', 'running'], true)) {
               $job['status'] = 'cancelled';
@@ -115,7 +114,9 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
           }
           return false;
       });
-      $_SESSION['flash'] = $changed ? 'Změna byla uložena.' : 'Stav úlohy tuto akci nepovoluje.';
+      $_SESSION['flash'] = $changed
+          ? ($action === 'reject' ? 'Text byl vrácen. Navazující úloha byla zařazena do fronty.' : 'Změna byla uložena.')
+          : ($action === 'reject' ? 'Pro tento hrad už běží nebo čeká úloha, nebo stav vrácení nepovoluje.' : 'Stav úlohy tuto akci nepovoluje.');
   }
   header('Location: ./',true,303);exit;
  }else reply(401,['error'=>'auth']);
@@ -250,12 +251,17 @@ $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontro
     'approve'=>[$j['status']==='review'&&!$human,!empty($r['omissions'])?'Schválit text s uvedenými vynechanými údaji':'Schválit text'],
     'approve_art'=>[$hasArt&&!$art&&in_array($j['status'],['review','approved'],true),'Schválit grafiku'],
     'approve_production'=>[$hasArt&&$art&&$human&&!$production&&$j['status']==='approved','Schválit rytinu pro výrobu'],
-    'reject'=>[in_array($j['status'],['review','needs_review','approved'],true),'Vrátit k opravě'],
+    'reject'=>[in_array($j['status'],['review','needs_review','approved','rejected'],true)&&empty($j['repair_job']),
+        !empty($r['omissions'])||!empty($r['review_issues'])?'Vrátit text k automatické opravě':'Znovu prověřit text AI'],
     'abandon'=>[$active,'Zrušit úlohu'],
 ]; foreach($buttons as $action=>[$show,$label]):if($show):?>
 <?=formstart($action)?><input type="hidden" name="job" value="<?=esc($id)?>"><button><?=esc($label)?></button></form>
 <?php endif;endforeach;?>
 </div>
+<?php if(!empty($j['repair_job'])):?><p><a href="?page=1#job-<?=esc($j['repair_job'])?>">Otevřít navazující úlohu</a></p><?php endif;?>
+<?php if(in_array($j['status'],['review','needs_review','approved','rejected'],true)&&empty($j['repair_job'])):?>
+<small>Vrácení textu zařadí opravu nebo novou AI kontrolu do fronty běžícího workeru a může čerpat jeho rozpočet. Nová grafika se tím neobjednává.</small>
+<?php endif;?>
 <?php if(!$active):?><details><summary>Pokročilé nástroje · volitelné opakování kroku</summary><?=formstart('retry')?>
 <input type="hidden" name="job" value="<?=esc($id)?>">
 <label>Krok<select name="mode"><?php foreach($labels as $key=>$label):?>

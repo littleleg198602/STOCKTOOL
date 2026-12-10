@@ -55,6 +55,24 @@ function studio_queue(array &$state, string $castle, string $mode, bool $images,
     return true;
 }
 
+function studio_return_for_repair(array &$state, string $id, int $now): bool {
+    $job = $state['jobs'][$id] ?? null;
+    if (!is_array($job) || !in_array($job['status'], ['review', 'needs_review', 'approved', 'rejected'], true)) {
+        return false;
+    }
+    // Replayed POSTs reuse the same successor instead of buying another repair.
+    if (isset($job['repair_job'], $state['jobs'][$job['repair_job']])) return true;
+    $record = $job['record'] ?? [];
+    $mode = !empty($record['omissions']) || !empty($record['review_issues']) ? 'repair' : 'review';
+    // Returning text must not silently order new paid graphics.
+    if (!studio_queue($state, $job['castle'], $mode, false, $id, $now)) return false;
+    $next = array_key_last($state['jobs']);
+    $state['jobs'][$id]['status'] = 'rejected';
+    $state['jobs'][$id]['returned_at'] = studio_time($now);
+    $state['jobs'][$id]['repair_job'] = $next;
+    return true;
+}
+
 function studio_public_progress(mixed $value): array {
     $out = [];
     foreach (is_array($value) ? $value : [] as $stage => $event) {

@@ -158,3 +158,31 @@ check(str_contains($html,'st-title')&&str_contains($html,'Nepodařilo se získat
 ob_start();stonio_preview($omitted,[],str_repeat('9',24),$previous);$html=ob_get_clean();
 check(str_contains($html,'job='.$archiveId.'&amp;asset=stone')&&str_contains($html,'ze starší úlohy'),
     'qualified card may preview archived illustration with explicit provenance');
+
+// Returning incomplete text must actually create one worker job, without buying artwork.
+$returnState = ['jobs'=>['parent'=>['castle'=>'bezdez','mode'=>'resume','images'=>true,
+    'status'=>'review','record'=>['omissions'=>[['field'=>'trivia','reason'=>'Chybí podklad.']]]]]];
+check(studio_return_for_repair($returnState,'parent',$now),'return queues automatic repair');
+$repairId = $returnState['jobs']['parent']['repair_job'];
+check($returnState['jobs']['parent']['status']==='rejected'
+    && $returnState['jobs'][$repairId]['status']==='queued'
+    && $returnState['jobs'][$repairId]['mode']==='repair'
+    && $returnState['jobs'][$repairId]['parent']==='parent'
+    && $returnState['jobs'][$repairId]['images']===false,'repair preserves archive and disables new graphics');
+check(studio_return_for_repair($returnState,'parent',$now+1) && count($returnState['jobs'])===2,
+    'replayed return does not create another paid task');
+$repairClaim=studio_claim($returnState,$items,$worker,$now+2);
+check($repairClaim['job']['id']===$repairId && $repairClaim['job']['mode']==='repair',
+    'worker can claim automatically queued repair');
+$legacyReturn=['jobs'=>['old'=>['castle'=>'bezdez','status'=>'rejected',
+    'record'=>['omissions'=>[['field'=>'gps','reason'=>'Není ověřeno.']]]]]];
+check(studio_return_for_repair($legacyReturn,'old',$now) && count($legacyReturn['jobs'])===2,
+    'old returned record without successor can be repaired');
+$completeReturn=['jobs'=>['old'=>['castle'=>'bezdez','status'=>'approved','record'=>['omissions'=>[],'review_issues'=>[]]]]];
+check(studio_return_for_repair($completeReturn,'old',$now)
+    && $completeReturn['jobs'][$completeReturn['jobs']['old']['repair_job']]['mode']==='review',
+    'complete text requests a fresh review rather than repair with no findings');
+$blockedReturn=['jobs'=>['old'=>['castle'=>'bezdez','status'=>'review','record'=>[]],
+    'active'=>['castle'=>'bezdez','status'=>'queued']]];
+check(!studio_return_for_repair($blockedReturn,'old',$now) && count($blockedReturn['jobs'])===2
+    && $blockedReturn['jobs']['old']['status']==='review','active task prevents duplicate return without losing state');
