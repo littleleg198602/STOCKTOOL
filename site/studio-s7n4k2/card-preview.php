@@ -39,7 +39,80 @@ function stonio_previous_preview(array $jobs,array $current,string $id,string $p
     return null;
 }
 
+function stonio_review_preview(array $record): array {
+    $labels=['subtitle'=>'Podtitul','municipality'=>'Obec','region'=>'Kraj','country'=>'Země',
+        'history'=>'Historie','story'=>'Příběh','highlights'=>'Co si prohlédnout',
+        'trivia'=>'Věděli jste?','appearance'=>'Vzhled hradu','gps'=>'GPS','name'=>'Název'];
+    $warnings=[];$duplicates=[];
+    foreach(array_merge($record['omissions']??[],$record['review_issues']??[],$record['preview_issues']??[]) as $issue) {
+        if(is_array($issue)&&isset($labels[$issue['field']??'']))
+            $warnings[$issue['field']]=$issue['reason']??'Vyžaduje ruční ověření.';
+        if(($issue['kind']??'')==='format'&&str_starts_with($issue['reason']??'','Opakovaná informace:'))
+            $duplicates[$issue['field']]=true;
+    }
+    $proposals=[];
+    foreach(($record['author_work']['roles']??[]) as $role) {
+        if(($role['role']??'')!=='author')continue;
+        foreach(($role['turns']??[]) as $turn) {
+            $answer=$turn['answer']??'';
+            if(!is_string($answer))continue;
+            $start=strpos($answer,'{');$end=strrpos($answer,'}');
+            if($start===false||$end===false)continue;
+            $packet=json_decode(substr($answer,$start,$end-$start+1),true);
+            foreach(($packet['draft']['fields']??[]) as $entry)
+                if(is_array($entry)&&!empty($entry['claims']))$proposals[$entry['field']]=$entry;
+        }
+    }
+    foreach(array_merge($record['omitted_drafts']??[],$record['draft_candidates']??[]) as $entry)
+        if(is_array($entry)&&(!empty($entry['claims'])||!empty($entry['point_evidence_id'])))
+            $proposals[$entry['field']]=$entry;
+    foreach($warnings as $field=>$reason) {
+        if(in_array($field,['name','gps','appearance'],true))continue;
+        $claims=[];
+        foreach((isset($duplicates[$field])?[]:($proposals[$field]['claims']??[])) as $claim)
+            if(is_string($claim['text']??null))$claims[]=$claim['text'];
+        $text=implode(' ',$claims);
+        if($text==='')$text=is_array($record[$field]??null)?($record[$field]['text']??''):($record[$field]??'');
+        if(!is_string($text)||trim($text)==='')$text='Údaj zatím není k dispozici.';
+        $record[$field]=in_array($field,['history','story','highlights'],true)
+            ?['heading'=>$labels[$field],'text'=>$text]:$text;
+    }
+    if(isset($warnings['gps'])) {
+        $key=$proposals['gps']['point_evidence_id']??null;
+        $points=[];
+        foreach(array_merge($record['evidence']??[],$record['unused_evidence']??[]) as $entry)
+            if($key!==null&&($entry['evidence_id']??null)===$key)$points[]=$entry;
+        $browser=$record['gps_diagnostics']['browser']??[];
+        if(is_array($browser['point']??null))$points[]=['point'=>$browser['point'],'url'=>$browser['url']??''];
+        $observed=$browser['last_observation']??[];
+        $observedUrl=$observed['url']??'';
+        if(is_string($observedUrl)&&stripos((string)($observed['heading']??''),(string)($record['name']??''))!==false
+           &&in_array(parse_url($observedUrl,PHP_URL_HOST),['www.google.com','google.com','maps.google.com','www.google.cz','maps.google.cz','google.cz'],true)
+           &&preg_match('/!3d(-?[0-9]+(?:\.[0-9]+)?)!4d(-?[0-9]+(?:\.[0-9]+)?)/',$observedUrl,$match))
+            $points[]=['point'=>['latitude'=>(float)$match[1],'longitude'=>(float)$match[2]],'url'=>$observedUrl];
+
+        foreach($points as $entry) {
+            $point=$entry['point']??[];
+            if(!is_numeric($point['latitude']??null)||!is_numeric($point['longitude']??null))continue;
+            $lat=(float)$point['latitude'];$lon=(float)$point['longitude'];
+            if(!is_finite($lat)||!is_finite($lon)||abs($lat)>90||abs($lon)>180)continue;
+            $record['latitude']=$lat;$record['longitude']=$lon;
+            if(is_string($entry['url']??null))$record['field_sources']['latitude']=[$entry['url']];
+            break;
+        }
+    }
+    return [$record,$warnings];
+}
+
+function stonio_review_warning(array $warnings,string $field): string {
+    if(!isset($warnings[$field]))return '';
+    return '<details class="st-unverified"><summary>⚠ Neověřeno — zkontrolovat ručně</summary>'
+        .esc((string)$warnings[$field]).'</details>';
+}
+
 function stonio_preview(array $record,array $job,string $id,?array $previous=null): void {
+    [$record,$warnings]=stonio_review_preview($record);
+
     $missing=stonio_card_missing($record);
     $omissions=is_array($record['omissions']??null)?$record['omissions']:[];
     $labels=['name'=>'Název','subtitle'=>'Podtitul','municipality'=>'Obec','region'=>'Kraj','country'=>'Země',
@@ -54,19 +127,14 @@ function stonio_preview(array $record,array $job,string $id,?array $previous=nul
         ?>
         <div class="stonio-draft" role="region" aria-label="Rozpracovaná karta">
           <h4><?=esc($record['name']??'Karta')?> · rozpracováno</h4>
-          <p>Pracovní stav. Není označený jako dokončená zakázka. Chybí ověření identity nebo kontrola dostupných tvrzení.</p>
+          <p>Pracovní karta. Údaje označené výstrahou vyžadují ruční kontrolu.</p>
           <?php if($missing):?><p><strong>Zbývá doplnit</strong> <?=esc(implode(' · ',$missing))?></p><?php endif;?>
-          <dl><?php foreach(['subtitle'=>'Podtitul','history'=>'Dějiny','story'=>'Příběh','highlights'=>'Co si prohlédnout','trivia'=>'Věděli jste?'] as $key=>$label):
-              $text=$record[$key]??'';if(is_array($text))$text=$text['text']??'';
-              if(!is_string($text)||trim($text)==='')continue;?>
-              <dt><?=esc($label)?></dt><dd><?=esc($text)?></dd>
-          <?php endforeach;?></dl>
           <?php if($previous):?><details><summary>Poslední úplná karta s uloženou grafikou · archiv</summary>
             <p>Starší náhled pro porovnání. Jeho text a grafika se nepřenášejí do nového záznamu ani do výrobního schválení.</p>
             <?php stonio_preview($previous['job']['record'],$previous['job'],(string)$previous['id']);?>
           </details><?php endif;?>
         </div>
-        <?php return;
+        <?php
     }
     $name=(string)($record['name']??'');
     $subtitle=(string)($record['subtitle']??'');
@@ -89,10 +157,10 @@ function stonio_preview(array $record,array $job,string $id,?array $previous=nul
     $sections=['history'=>'crown','story'=>'history','highlights'=>'castle'];
     ?>
     <div class="stonio-previews">
-      <h4><?= $omissions?'Karta s výslovně vynechanými údaji':'Náhled sběratelských karet'?></h4>
-      <?php if($omissions):?><aside class="stonio-omissions"><strong>Co se nepodařilo ověřit</strong><ul>
+      <h4><?= $warnings?'Karta k ruční kontrole':'Náhled sběratelských karet'?></h4>
+      <?php if($omissions):?><details class="stonio-omissions"><summary>Podrobnosti ruční kontroly</summary><ul>
       <?php foreach($omissions as $entry):?><li><b><?=esc($labels[$entry['field']??'']??($entry['field']??''))?></b> · <?=esc($entry['reason']??'')?>
-      <?php if(isset($entry['attempts'])):?> · počet kol <?=esc($entry['attempts'])?><?php endif;?></li><?php endforeach;?></ul></aside><?php endif;?>
+      <?php if(isset($entry['attempts'])):?> · počet kol <?=esc($entry['attempts'])?><?php endif;?></li><?php endforeach;?></ul></details><?php endif;?>
       <?php if($archiveArt):?><p class="stonio-note">Ilustrace je převzatá pouze pro tento náhled ze starší úlohy. Aktuální schválení grafiky ani výroby se tím nemění.</p><?php endif;?>
       <p class="stonio-note">STONIO v0.3 · náhled podle dodané grafické předlohy · uložená grafika bez dalšího volání AI. Prodej a sdílení jsou ukázkou vzhledu.</p>
       <?php if(($record['schema_version']??'')==='0.3.0'):?><p class="stonio-note">Vzhled kamene vyžaduje vizuální schválení podle předlohy. Dokončený výpočet ani AI kontrola neznamenají schválenou grafiku.</p><?php endif;?>
@@ -104,7 +172,7 @@ function stonio_preview(array $record,array $job,string $id,?array $previous=nul
           <div class="stonio-card stonio-square" data-castle="<?=esc($record['id']??'')?>">
             <div class="st-head"><b>STONIO</b><span class="st-rarity"><?=stonio_icon('star')?> <?=esc($rarity)?></span></div>
             <div class="st-square-art"><?php if($hasStone):?><img src="<?=esc($stone)?>" alt="<?=esc('Ilustrace kamene – '.$name)?>"><?php else:?><span class="st-placeholder">Grafika kamene</span><?php endif;?></div>
-            <div class="st-square-title"><div class="st-name"><?=esc($name)?></div><div class="st-subtitle"><?=esc($subtitle)?></div><div class="st-rule"><i></i></div></div>
+            <div class="st-square-title"><div class="st-name"><?=esc($name)?></div><?=stonio_review_warning($warnings,'name')?><div class="st-subtitle"><?=esc($subtitle)?></div><?=stonio_review_warning($warnings,'subtitle')?><div class="st-rule"><i></i></div></div>
           </div>
           <p class="stonio-note">Náhled pro inventář hry</p>
         </div>
@@ -115,15 +183,16 @@ function stonio_preview(array $record,array $job,string $id,?array $previous=nul
             <?php if($hasStone):?><div class="st-hero">
               <?php if($hasStone):?><img src="<?=esc($stone)?>" alt="<?=esc('Ilustrace kamene – '.$name)?>"><?php else:?><span class="st-placeholder">Grafika kamene</span><?php endif;?>
             </div><?php endif;?>
-            <div class="st-title"><div class="st-name"><?=esc($name)?></div><div class="st-rule"><i></i></div><div class="st-subtitle"><?=esc($subtitle)?></div></div>
+            <div class="st-title"><div class="st-name"><?=esc($name)?></div><?=stonio_review_warning($warnings,'name')?><div class="st-rule"><i></i></div><div class="st-subtitle"><?=esc($subtitle)?></div><?=stonio_review_warning($warnings,'subtitle')?></div>
             <div class="st-content">
             <?php foreach($sections as $field=>$icon):if(empty($record[$field]['text']))continue;?>
-              <div class="st-info"><span class="st-icon"><?=stonio_icon($icon)?></span><div><h5><?=esc($record[$field]['heading']??'')?></h5><p><?=esc($record[$field]['text']??'')?></p></div></div>
+              <div class="st-info"><span class="st-icon"><?=stonio_icon($icon)?></span><div><h5><?=esc($record[$field]['heading']??'')?></h5><p><?=esc($record[$field]['text']??'')?></p><?=stonio_review_warning($warnings,$field)?></div></div>
             <?php endforeach;?>
-              <?php if(!empty($record['trivia'])):?><div class="st-info st-trivia"><span class="st-icon"><?=stonio_icon('bulb')?></span><div><h5>Věděli jste?</h5><p><?=esc($record['trivia'])?></p></div></div><?php endif;?>
+              <?php if(!empty($record['trivia'])):?><div class="st-info st-trivia"><span class="st-icon"><?=stonio_icon('bulb')?></span><div><h5>Věděli jste?</h5><p><?=esc($record['trivia'])?></p><?=stonio_review_warning($warnings,'trivia')?></div></div><?php endif;?>
               <?php $place=array_filter([$record['municipality']??'',$record['region']??'',$record['country']??'']);if($place):?>
-              <div class="st-location"><span class="st-icon"><?=stonio_icon('pin')?></span><div><?=esc(implode(' · ',$place))?></div></div><?php endif;?>
-              <?php if($lat!=='—'&&$lon!=='—'):?><div class="st-location"><span class="st-icon"><?=stonio_icon('map')?></span><div><b>GPS: <?=esc($lat)?>, <?=esc($lon)?></b><small>Poloha hradu<?php if($googleMap):?> · <a href="<?=esc($googleMap)?>">Google Maps</a><?php endif;?></small></div></div><?php endif;?>
+              <div class="st-location"><span class="st-icon"><?=stonio_icon('pin')?></span><div><?=esc(implode(' · ',$place))?><?php foreach(['municipality','region','country'] as $field)echo stonio_review_warning($warnings,$field);?></div></div><?php endif;?>
+              <?php if($lat!=='—'&&$lon!=='—'):?><div class="st-location"><span class="st-icon"><?=stonio_icon('map')?></span><div><b>GPS: <?=esc($lat)?>, <?=esc($lon)?></b><small><?=isset($warnings['gps'])?'Nalezený bod':'Poloha hradu'?><?php if($googleMap):?> · <a href="<?=esc($googleMap)?>">Google Maps</a><?php endif;?></small><?=stonio_review_warning($warnings,'gps')?></div></div>
+              <?php elseif(isset($warnings['gps'])):?><div class="st-location"><span class="st-icon"><?=stonio_icon('map')?></span><div><b>GPS: Souřadnice zatím nejsou k dispozici.</b><?=stonio_review_warning($warnings,'gps')?></div></div><?php endif;?>
             </div>
             <div class="st-foot"><div class="st-rule"><i></i></div><div class="st-collection">SBÍRKA HRADY A ZÁMKY</div><p>Skutečný kámen s laserovým gravírováním</p>
               <div class="st-buy" aria-label="Neaktivní náhled tlačítka koupit"><?=stonio_icon('bag')?> Koupit kámen <span>›</span></div><small>Přejít do obchodu</small>
