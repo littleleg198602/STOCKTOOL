@@ -39,3 +39,5 @@
 @media(max-width:900px){.stonio-layout{grid-template-columns:1fr}.stonio-column:first-child{max-width:320px;width:100%;margin:auto}.stonio-previews{padding:12px}.stonio-card{max-width:600px}}
 @media(max-width:420px){.st-content{padding-left:10px;padding-right:10px}.st-info{gap:9px;padding:9px 0}.st-head b{padding-left:12px;letter-spacing:2px}.st-rarity{padding-right:10px;padding-left:14px;letter-spacing:1px}.st-foot{padding-left:3px;padding-right:3px}.stonio-card{border-radius:18px}}
 .stonio-layout.stonio-text-only{grid-template-columns:1fr}.stonio-text-only>.stonio-column:first-child{max-width:none}.stonio-without-art .st-head{margin-bottom:0}.stonio-omissions{color:#e8d5a5;border-left:3px solid #c5a15b;padding:8px 14px;margin:12px 0;font-size:14px}.st-omissions{text-align:left;padding:10px;font-size:12px;border-top:1px solid #bc9346;color:#41391f}.st-omissions ul{padding-left:17px}
+
+.st-unverified{display:block;margin-top:.45rem;padding:.45rem .6rem;border:1px solid #bd8c36;border-radius:.5rem;background:#fff0bf;color:#603d12;font-size:.82em;line-height:1.4;font-weight:600;text-align:left}
