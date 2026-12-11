@@ -247,3 +247,20 @@ check($view['trivia']==='Uložený pracovní návrh.'&&isset($warnings['trivia']
     'missing trivia restores saved proposal even without omission metadata');
 $card['trivia']='Ověřená zajímavost.';
 check(!isset(stonio_review_preview($card)[1]['trivia']),'existing trivia does not acquire a missing-text warning');
+
+foreach(['subtitle','municipality','region','country','history','story','highlights','trivia'] as $field) {
+    $card=$complete;unset($card[$field],$card['omissions'],$card['review_issues'],$card['preview_issues']);
+    $card['draft_candidates']=[['field'=>$field,'claims'=>[['text'=>'Uložený pracovní návrh oddílu.']]]];
+    $original=$card;
+    ob_start();stonio_preview($card,[],str_repeat('9',24));$html=ob_get_clean();
+    check(str_contains($html,'Uložený pracovní návrh oddílu.')
+        &&str_contains($html,'⚠ Neověřeno — zkontrolovat ručně')&&$card===$original,
+        'same missing-metadata recovery rule covers '.$field);
+}
+check(str_contains(studio_error_text('provider_credit_balance_exhausted'),'kredit')
+    &&str_contains(studio_error_text('provider_rate_limit'),'dočasný')
+    &&str_contains(studio_error_text('provider_http_429'),'nerozlišuje'),
+    'credit exhaustion, temporary rate limit and old unknown 429 are distinct');
+$progress=studio_public_progress(['review'=>['state'=>'waiting'], 'research'=>['state'=>'rejected']]);
+check($progress['review']['state']==='waiting'&&$progress['research']['state']==='rejected',
+    'waiting and explicit rejection survive delivery filtering');
