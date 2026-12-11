@@ -66,6 +66,9 @@ function stonio_review_preview(array $record): array {
     foreach(array_merge($record['omitted_drafts']??[],$record['draft_candidates']??[]) as $entry)
         if(is_array($entry)&&(!empty($entry['claims'])||!empty($entry['point_evidence_id'])))
             $proposals[$entry['field']]=$entry;
+    // Missing omission metadata in older exports must not hide this required row.
+    if(!is_string($record['trivia']??null)||trim($record['trivia'])==='')
+        $warnings['trivia']=$warnings['trivia']??'Text zajímavosti chybí ve výsledné kartě. Vyžaduje doplnění nebo ruční ověření uloženého návrhu.';
     foreach($warnings as $field=>$reason) {
         if(in_array($field,['name','gps','appearance'],true))continue;
         $claims=[];
@@ -73,7 +76,7 @@ function stonio_review_preview(array $record): array {
             if(is_string($claim['text']??null))$claims[]=$claim['text'];
         $text=implode(' ',$claims);
         if($text==='')$text=is_array($record[$field]??null)?($record[$field]['text']??''):($record[$field]??'');
-        if(!is_string($text)||trim($text)==='')$text='Údaj zatím není k dispozici.';
+        if(!is_string($text)||trim($text)==='')$text=$field==='trivia'?'Čeká na doplnění.':'Údaj zatím není k dispozici.';
         $record[$field]=in_array($field,['history','story','highlights'],true)
             ?['heading'=>$labels[$field],'text'=>$text]:$text;
     }
