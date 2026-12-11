@@ -8,6 +8,7 @@ const stages = {
 const stepStates = {
   checking: 'Čeká na ověření', running: 'Běží', done: 'Hotovo', reused: 'Použit uložený výsledek',
   blocked: 'Zastaveno', failed: 'Chyba', invalid: 'Neplatný výstup', uncertain: 'Nejasný stav volání',
+  rejected: 'API požadavek odmítlo', waiting: 'Čeká na obnovení limitu API',
 };
 const jobStates = {
   queued: 'Ve frontě', running: 'Běží', review: 'Po AI kontrole', needs_review: 'K opravě',
@@ -18,6 +19,18 @@ const amounts = new Intl.NumberFormat('cs-CZ', {
 });
 const crowns = new Intl.NumberFormat('cs-CZ', { style: 'currency', currency: 'CZK' });
 const errors = {
+  provider_credit_balance_exhausted: 'OpenAI API: vyčerpaný kredit. Doplňte kredit a spusťte worker s --resume-provider.',
+  provider_insufficient_quota: 'OpenAI API: nedostatečná kvóta nebo kredit. Zkontrolujte účtování a limity; poté worker spusťte s --resume-provider.',
+  provider_usage_limit_exceeded: 'OpenAI API: dosažen limit využití účtu. Po úpravě limitu spusťte worker s --resume-provider.',
+  provider_organization_usage_limit_exceeded: 'OpenAI API: dosažen schválený limit organizace. Po jeho úpravě spusťte worker s --resume-provider.',
+  provider_organization_spend_limit_exceeded: 'OpenAI API: dosažen rozpočtový limit organizace. Po jeho úpravě spusťte worker s --resume-provider.',
+  provider_project_spend_limit_exceeded: 'OpenAI API: dosažen rozpočtový limit projektu. Po jeho úpravě spusťte worker s --resume-provider.',
+  provider_api_key_spend_limit_exceeded: 'OpenAI API: dosažen rozpočtový limit API klíče. Po jeho úpravě spusťte worker s --resume-provider.',
+  provider_rate_limit: 'OpenAI API: dočasný limit požadavků nebo tokenů. Worker opakuje pouze odmítnuté volání s omezeným čekáním.',
+  provider_http_429: 'OpenAI API odmítlo požadavek (429). Starší záznam nerozlišuje kredit a dočasný limit; ověřte konkrétní error.code v logu API.',
+  provider_http_401: 'OpenAI API odmítlo klíč. Zkontrolujte OPENAI_API_KEY workeru.',
+  provider_http_403: 'OpenAI API odmítlo přístup. Zkontrolujte oprávnění projektu a modelu.',
+
   gps_browser_package_missing: 'GPS prohlížeč vyžaduje aktualizaci závislostí workeru: pip install -r requirements.txt.',
   gps_browser_configuration: 'Nastavení GPS prohlížeče není platné. Podporováno je msedge, chrome nebo chromium.',
   gps_browser_start_failed: 'GPS prohlížeč nelze spustit. Na Windows použijte Edge nebo Chrome; pro Chromium spusťte python -m playwright install chromium.',
