@@ -37,3 +37,9 @@ Při doručení se rozhovor uloží do soukromého souboru podle ID úlohy. Hlav
 ## Ruční kontrola označená na kartě
 
 Karta nyní skládá dostupný obsah se zachovanými pracovními návrhy. U neověřeného oddílu zobrazuje rozbalovací výstrahu „⚠ Neověřeno — zkontrolovat ručně“ a důvod. Text načítá z draft_candidates, starších omitted_drafts nebo dostupného rozhovoru autora. Pozorovaný mapový bod má stejnou výstrahu; pro chybějící souřadnice zůstává vysvětlující řádek GPS. Zobrazení pracuje s kopií dat pro náhled. Samostatnou evidenci mají ověřená tvrzení, nálezy a lidská schválení. Prošly scénáře obnovení textu, escapování a bodu z mapového odkazu v sadě 52 PHP kontrol.
+
+## Audit společných pravidel 11. 12. 2026
+
+Vývojová větev rozlišuje explicitní odmítnutí API, nedostatek kreditu/kvóty a dočasný limit. Stavy waiting/rejected jsou viditelné v živém postupu; staré provider_http_429 neumožňuje zpětně určit kredit. Worker při billingové chybě doručí zachovanou práci a zastaví přebírání dalších úloh. Po vyřešení účtu lze pauzu zrušit spuštěním python worker.py --resume-provider. Rate-limit opakování má omezený počet, respektuje Retry-After a společnou čekací dobu před další úlohou. Žádné automatické dobíjení ani změna rozpočtu.
+
+Stejné pravidlo zachování pracovního textu a výstrahy nyní pokrývá všechny veřejné oddíly i staré exporty bez metadat o vynechání. Worker obsahuje audit_pilot.py pro přehled všech 20 skutečných výsledků; chybějící údaje nebo samotné placeholdery nesplňují jeho PASS. Skutečné výsledky nejsou dostupné v tomto vývojovém prostředí, takže dokončení pilotu zatím není ověřeno.
