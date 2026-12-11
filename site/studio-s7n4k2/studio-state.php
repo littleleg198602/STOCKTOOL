@@ -218,6 +218,7 @@ function studio_claim(array &$state, array $items, string $worker, int $now): ar
 
 function studio_apply_approval(array &$job, string $action, int $now, string $private, string $id): bool {
     if (!isset($job['record']) || ($job['record']['status'] ?? '') !== 'ai_reviewed'
+        || !studio_content_complete($job['record'])
         || !in_array($job['status'], ['review', 'approved'], true)) {
         return false;
     }
@@ -262,7 +263,8 @@ function studio_art_valid(array $job, string $private, string $id): bool {
 function studio_export(array $state, string $kind, string $private): array {
     $rows = [];
     foreach ($state['jobs'] as $id => $job) {
-        if ($job['status'] !== 'approved' || ($job['record']['human_reviewed'] ?? false) !== true) {
+        if ($job['status'] !== 'approved' || ($job['record']['human_reviewed'] ?? false) !== true
+            || !studio_content_complete($job['record'])) {
             continue;
         }
         if ($kind === 'release' && (($job['record']['art_reviewed'] ?? false) !== true
@@ -304,6 +306,10 @@ function studio_author_work(array $job, string $private, string $id): ?array {
     if ($bytes === false || !hash_equals($expected, hash('sha256', $bytes))) return null;
     $work = json_decode($bytes, true);
     return is_array($work) ? $work : null;
+}
+
+function studio_content_complete(array $record): bool {
+    return ($record['completeness'] ?? 'complete') === 'complete' && empty($record['omissions']);
 }
 
 function studio_declared_content(array $record): bool {
@@ -355,7 +361,8 @@ function studio_result(array $job, mixed $result): ?array {
     }
     if($record !== null && !studio_declared_content($record)) return null;
     // Older saved deliveries called any record a success. Normalize that without losing its checkpoint.
-    if (($record['status'] ?? '') === 'needs_review' && $outcome === 'success') {
+    if ($record !== null && (($record['status'] ?? '') === 'needs_review'
+        || !studio_content_complete($record)) && $outcome === 'success') {
         $outcome = 'partial';
         $error = ['code'=>'content_incomplete','stage'=>'review','retryable'=>false];
     }
@@ -394,6 +401,7 @@ function studio_result(array $job, mixed $result): ?array {
     // Text steps may carry an already saved pair, with the same checks as a graphics delivery.
     if (!$expectsArt && $manifest && count($decoded) !== 2) return null;
     if ($record !== null) {
+        if (!studio_content_complete($record)) $record['status'] = 'needs_review';
         $record['asset_manifest'] = $manifest;
         $record['human_reviewed'] = false;
         $record['art_reviewed'] = false;

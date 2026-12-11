@@ -171,7 +171,18 @@ $omitted+=['appearance'=>'Doložená podoba hradu.','schema_version'=>'0.3.0','s
     'completeness'=>'with_omissions','omissions'=>[
         ['field'=>'gps','reason'=>'Nepodařilo se získat nezávislé potvrzení.','attempts'=>2],
         ['field'=>'trivia','reason'=>'Po cíleném hledání chybí doložená zajímavost.','attempts'=>2]]];
-check(studio_declared_content($omitted),'verified subset with explicit omission reasons is publishable');
+check(studio_declared_content($omitted),'verified subset with explicit omission reasons is a valid checkpoint');
+$omittedPayload=$valid;$omittedPayload['record']=$omitted+['content_revision'=>str_repeat('f',64)];
+$omittedPayload['manifest']=[];$omittedPayload['assets']=[];
+$normalized=studio_result(['castle'=>'bezdez','mode'=>'resume','images'=>false],$omittedPayload);
+check(($normalized['outcome']??'')==='partial'&&($normalized['record']['status']??'')==='needs_review'
+    &&($normalized['error']['code']??'')==='content_incomplete','legacy reviewed subset cannot finish successfully');
+$omittedJob=['status'=>'review','record'=>$omitted];
+check(!studio_apply_approval($omittedJob,'approve',$now,$private,str_repeat('8',24)),
+    'legacy subset cannot be approved');
+$omittedJob['status']='approved';$omittedJob['record']['human_reviewed']=true;
+check(studio_export(['jobs'=>[str_repeat('8',24)=>$omittedJob]],'human',$private)===[],
+    'legacy approved subset cannot enter export');
 $unexplained=$omitted;array_pop($unexplained['omissions']);
 check(!studio_declared_content($unexplained),'undeclared missing field cannot masquerade as reviewed subset');
 $contradictory=$omitted;$contradictory['trivia']='Přesto zveřejněné nedoložené tvrzení.';
