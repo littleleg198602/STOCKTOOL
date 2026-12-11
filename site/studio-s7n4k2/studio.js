@@ -8,7 +8,7 @@ const stages = {
 const stepStates = {
   checking: 'Čeká na ověření', running: 'Běží', done: 'Hotovo', reused: 'Použit uložený výsledek',
   blocked: 'Zastaveno', failed: 'Chyba', invalid: 'Neplatný výstup', uncertain: 'Nejasný stav volání',
-  rejected: 'API požadavek odmítlo', waiting: 'Čeká na obnovení limitu API',
+  rejected: 'Poskytovatel požadavek odmítl', waiting: 'Čeká na obnovení limitu',
 };
 const jobStates = {
   queued: 'Ve frontě', running: 'Běží', review: 'Po AI kontrole', needs_review: 'K opravě',
@@ -30,6 +30,16 @@ const errors = {
   provider_http_429: 'OpenAI API odmítlo požadavek (429). Starší záznam nerozlišuje kredit a dočasný limit; ověřte konkrétní error.code v logu API.',
   provider_http_401: 'OpenAI API odmítlo klíč. Zkontrolujte OPENAI_API_KEY workeru.',
   provider_http_403: 'OpenAI API odmítlo přístup. Zkontrolujte oprávnění projektu a modelu.',
+  codex_not_installed: 'Na počítači workeru chybí Codex CLI. Spusťte Nastavit-Codex.ps1.',
+  codex_upgrade_required: 'Aktualizujte Codex CLI pomocí npm install -g @openai/codex.',
+  codex_chatgpt_login_required: 'Codex vyžaduje přihlášení přes ChatGPT, nikoli API klíč. Spusťte codex login.',
+  codex_login_required: 'Přihlášení Codexu je třeba obnovit. Poté spusťte worker s --resume-codex.',
+  codex_usage_limit: 'Byl dosažen limit předplatného ChatGPT. Po obnovení limitu spusťte worker s --resume-codex.',
+  codex_paused: 'Codex je pozastavený kvůli přihlášení nebo limitu. Důvod je uložený u workeru.',
+  codex_timeout: 'Codex neodpověděl v časovém limitu. Stejný nejasný běh se automaticky neopakuje.',
+  codex_execution_failed: 'Úloha Codexu selhala. Uložené podklady zůstaly zachované.',
+  codex_incomplete: 'Codex nedokončil strukturovanou odpověď. Výsledek nebyl schválen.',
+  image_api_disabled: 'Generování nových obrázků přes placené API je vypnuté. Text a uložená grafika zůstávají dostupné.',
 
   gps_browser_package_missing: 'GPS prohlížeč vyžaduje aktualizaci závislostí workeru: pip install -r requirements.txt.',
   gps_browser_configuration: 'Nastavení GPS prohlížeče není platné. Podporováno je msedge, chrome nebo chromium.',
@@ -79,17 +89,21 @@ function update(article, live) {
       tokens.input_tokens == null ? '' : 'vstup ' + tokens.input_tokens,
       tokens.output_tokens == null ? '' : 'výstup ' + tokens.output_tokens,
       tokens.web_calls == null ? '' : 'hledání ' + tokens.web_calls,
-      entry.reserved_usd == null ? '' : 'rezervace ' + amounts.format(entry.reserved_usd),
-      entry.estimated_usd == null ? 'cena nedostupná' : 'odhad ' + amounts.format(entry.estimated_usd),
+      entry.billing === 'chatgpt' ? 'předplatné ChatGPT' : entry.reserved_usd == null ? '' : 'rezervace ' + amounts.format(entry.reserved_usd),
+      entry.billing === 'chatgpt' ? '' : entry.estimated_usd == null ? 'cena nedostupná' : 'odhad ' + amounts.format(entry.estimated_usd),
     ]);
   }
   const header = document.createElement('p');
-  const reserved = live.usage.reduce((sum, entry) => sum + (entry.reserved_usd || 0), 0);
-  const estimated = live.usage.reduce((sum, entry) => sum + (entry.estimated_usd || 0), 0);
-  const unknown = live.usage.filter(entry => entry.estimated_usd == null).length;
-  header.textContent = 'API · rezervováno ' + amounts.format(reserved)
+  const api = live.usage.filter(entry => entry.billing !== 'chatgpt');
+  const included = live.usage.length - api.length;
+  const reserved = api.reduce((sum, entry) => sum + (entry.reserved_usd || 0), 0);
+  const estimated = api.reduce((sum, entry) => sum + (entry.estimated_usd || 0), 0);
+  const unknown = api.filter(entry => entry.estimated_usd == null).length;
+  header.textContent = (included ? 'ChatGPT · ' + included + ' kroků v rámci předplatného' : '')
+    + (included && api.length ? ' · ' : '')
+    + (api.length ? 'API · rezervováno ' + amounts.format(reserved)
     + ' · odhad známých volání ' + amounts.format(estimated)
-    + (unknown ? ' · cena nedostupná u ' + unknown : '');
+    + (unknown ? ' · cena nedostupná u ' + unknown : '') : '');
   const box = article.querySelector('[data-usage]');
   box.replaceChildren(...(usage.childElementCount ? [header, usage] : []));
 }

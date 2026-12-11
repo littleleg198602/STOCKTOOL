@@ -178,7 +178,7 @@ $labels = ['resume'=>'Automatický průchod', 'repair'=>'Znovu ověřit výtky a
 $states = ['queued'=>'Ve frontě', 'running'=>'Běží', 'review'=>'Po AI kontrole', 'needs_review'=>'K opravě',
            'approved'=>'Text schválen', 'error'=>'Chyba', 'rejected'=>'Vráceno', 'cancelled'=>'Zrušeno'];
 ?>
-<script src="studio.js?v=4-audit-errors" nonce="<?=esc($scriptNonce)?>" defer></script>
+<script src="studio.js?v=5-codex-billing" nonce="<?=esc($scriptNonce)?>" defer></script>
 <nav><a href="./">Obnovit výsledky</a><a href="?export=1">Export schváleného textu</a>
 <a href="?export=release">Výrobní export</a><?=formstart('logout')?><button>Odhlásit</button></form></nav>
 <?php if($message):?><p role="status"><?=esc($message)?></p><?php endif;?>

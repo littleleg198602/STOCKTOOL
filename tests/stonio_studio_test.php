@@ -8,6 +8,16 @@ function check(bool $ok, string $test): void {
     echo "OK ".$test.PHP_EOL;
 }
 
+$included = studio_usage([['stage'=>'research', 'model'=>'codex-default', 'state'=>'done',
+    'billing'=>'chatgpt', 'reserved_usd'=>0, 'estimated_usd'=>0,
+    'usage'=>['input_tokens'=>100, 'output_tokens'=>50]]]);
+check(($included[0]['billing']??null)==='chatgpt' && $included[0]['usage']['input_tokens']===100,
+    'ChatGPT allowance is preserved separately from API billing');
+$legacy = studio_usage([['stage'=>'review', 'model'=>'gpt-6.2-sol', 'state'=>'done', 'usage'=>[]]]);
+check(($legacy[0]['billing']??null)==='api', 'legacy usage remains API-billed');
+check(str_contains(studio_error_text('codex_usage_limit'),'předplatného')
+    && str_contains(studio_error_text('image_api_disabled'),'vypnuté'), 'Codex limits and disabled images have clear messages');
+
 $private = sys_get_temp_dir().'/stonio-test-'.bin2hex(random_bytes(6));
 mkdir($private, 0700);
 register_shutdown_function(function () use ($private) {
