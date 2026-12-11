@@ -230,3 +230,20 @@ $reviewCard['gps_diagnostics']['browser']=['last_observation'=>[
 ob_start();stonio_preview($reviewCard,[],str_repeat('9',24));$html=ob_get_clean();
 check(str_contains($html,'GPS: 50.53904° N, 14.71989° E')
     &&str_contains($html,'Mapa neposkytla ověřený bod.'),'observed map URL supplies an explicitly unverified preview point');
+
+// A legacy record without trivia and without omission metadata still shows the row.
+foreach([null,'','   '] as $emptyTrivia) {
+    $card=$complete;$card['trivia']=$emptyTrivia;
+    unset($card['omissions'],$card['review_issues'],$card['preview_issues']);
+    $before=$card;
+    ob_start();stonio_preview($card,[],str_repeat('9',24));$html=ob_get_clean();
+    check(str_contains($html,'Věděli jste?')&&str_contains($html,'Čeká na doplnění.')
+        &&str_contains($html,'⚠ Neověřeno — zkontrolovat ručně')&&$card===$before,
+        'missing trivia without metadata remains visible and explicitly pending');
+}
+$card['draft_candidates']=[['field'=>'trivia','claims'=>[['text'=>'Uložený pracovní návrh.']]]];
+[$view,$warnings]=stonio_review_preview($card);
+check($view['trivia']==='Uložený pracovní návrh.'&&isset($warnings['trivia']),
+    'missing trivia restores saved proposal even without omission metadata');
+$card['trivia']='Ověřená zajímavost.';
+check(!isset(stonio_review_preview($card)[1]['trivia']),'existing trivia does not acquire a missing-text warning');
