@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Penzio · Můj penzijní plán</title>
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta name="description" content="Spočítejte si budoucí měsíční příjem v důchodu a porovnejte různé varianty spoření v dnešních cenách.">
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+<script defer src="model.js"></script><script defer src="app.js"></script><script defer src="chart.js"></script><script defer src="report.js"></script>
+</head>
+<body>
+<header><div class="wrap top">
+<a class="brand" href="#kalkulacka"><img width="42" height="42" src="logo.svg" alt="">Penzio</a>
+<nav id="nav" aria-label="Hlavní navigace">
+<a href="#kalkulacka">Kalkulačka</a><a href="#scenare">Porovnání scénářů</a><a href="#metodika">Jak počítáme</a>
+</nav>
+<button id="pdf" class="solid"><i data-i="Download"></i><span>Stáhnout PDF</span></button>
+<button class="plain mobile" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="nav"><i data-i="Menu"></i></button>
+</div></header>
+<main class="wrap">
+<section id="kalkulacka">
+<div class="intro">
+<div><h1>Můj penzijní plán</h1><p id="subtitle">Upravte ukázkové údaje a zjistěte, jaký příjem můžete mít v důchodu.</p></div>
+<span class="secure"><i data-i="ShieldCheck"></i> Údaje zůstávají ve vašem prohlížeči</span>
+</div>
+<div class="grid">
+<aside class="card inputs">
+<div class="row"><h2><i data-i="SlidersHorizontal"></i>Vaše údaje</h2><button class="plain reset" id="reset" title="Obnovit ukázkové hodnoty" aria-label="Obnovit ukázkové hodnoty"><i data-i="RotateCcw"></i></button></div>
+<div class="ages" id="ages"></div>
+<div id="fields"></div>
+<details id="more"><summary>Pokročilé nastavení<i data-i="ChevronDown"></i></summary><div id="extra"></div></details>
+<p id="error" role="alert" hidden></p>
+</aside>
+<div class="output">
+<article class="card summary">
+<div class="landscape"><div class="land"></div>
+<div class="estimate"><h2>Odhad měsíčního příjmu</h2>
+<div id="income" aria-live="polite"></div><div class="gap" id="gap"></div></div></div>
+<div class="metrics">
+<div><span><i data-i="Landmark"></i>Státní důchod</span><strong id="state"></strong></div>
+<div><span><i data-i="PiggyBank"></i>Renta z úspor</span><strong id="annuity"></strong></div>
+<div><span><i data-i="Target"></i>Cílový příjem</span><strong id="goal"></strong></div>
+</div>
+</article>
+<article class="card trend">
+<div class="row"><h2 id="chartTitle">Vývoj úspor</h2><div class="seg"><button id="savings" aria-pressed="true">Úspory</button><button id="payment" aria-pressed="false">Příjem</button></div></div>
+<div id="chart" role="img"></div>
+<div class="legend" id="legend"></div>
+</article>
+</div></div>
+<article class="card advice"><span class="circle"><i data-i="Lightbulb"></i></span><div><h2 id="adviceTitle"></h2><p id="adviceText"></p></div><button class="outline" id="apply"></button></article>
+<div class="hint">Částky jsou orientační a v dnešních cenách. <a href="#metodika">Předpoklady výpočtu</a></div>
+</section>
+<section id="scenare" hidden>
+<div class="intro"><div><h1>Porovnání scénářů</h1><p>Porovnejte svůj plán s jinou výší vkladu, výnosu nebo délkou čerpání.</p></div></div>
+<div class="card compare">
+<div class="row"><h2><i data-i="ChartNoAxesCombined"></i>Varianty spoření</h2><button id="savePlan" class="outline"><i data-i="Plus"></i>Uložit variantu</button></div>
+<p id="saveInfo"></p>
+<div id="alternatives"></div>
+</div>
+<div class="actions"><a href="#kalkulacka" class="solid">Upravit aktuální plán</a></div>
+</section>
+<section id="metodika" hidden>
+<div class="intro"><div><h1>Jak počítáme</h1><p>Jak číst výsledky a které údaje mají na plán největší vliv.</p></div></div>
+<div class="card guide">
+<h2>Odhad státního důchodu</h2><p>Penzio používá částku, kterou zadáte. Osobní odhad a datum odchodu do důchodu najdete zdarma v <a href="https://eportal.cssz.gov.cz/sluzba-informativni-duchodova-aplikace" target="_blank" rel="noopener noreferrer">Informativní důchodové aplikaci ČSSZ (IDA)</a>. Po přihlášení si zkontrolujte také evidované doby pojištění. Při změně věku odchodu upravte odhad důchodu zvlášť. Model počítá s jeho výplatou od zvoleného věku, nárok neověřuje.</p>
+<h2>Spoření do důchodu</h2><p>Výpočet začíná dnešními úsporami. Každý měsíc se zůstatek zhodnotí a na konci měsíce přičteme vklad. Zadejte celkovou částku, která se skutečně připíše, včetně případných příspěvků státu a zaměstnavatele. Automaticky je nepřidáváme.</p>
+<h2>Dnešní ceny a výnosy</h2><p>Zadejte očekávaný roční výnos po odečtení vlivu inflace, poplatků a daní. Měsíční sazba je (1 + roční sazba) na jednu dvanáctinu minus jedna. Vklady, důchod i renta si v modelu udržují kupní sílu. Výnos se v každé fázi nemění. Skutečné výnosy mohou kolísat a pořadí zisků a ztrát má na výsledek vliv.</p>
+<h2>Čerpání renty</h2><p>Od odchodu do důchodu vybíráte na konci každého měsíce stejnou reálnou částku. Pro kapitál K, měsíční sazbu i a počet měsíců n je renta K × i / [1 − (1 + i)⁻ⁿ]. Při nulovém výnosu dělíme kapitál počtem měsíců. Po posledním výběru jsou úspory vyčerpány. Pro delší zajištění prodlužte dobu čerpání v pokročilém nastavení.</p>
+<h2>Cíl a potřebný vklad</h2><p>Od cílového příjmu odečteme státní důchod. Pro zbývající část spočítáme potřebný kapitál a následně měsíční vklad při zvoleném výnosu. Potřebný vklad zaokrouhlujeme nahoru na celé koruny. Ostatní částky zaokrouhlujeme pro zobrazení.</p>
+<h2>Soukromí a omezení</h2><p>Výpočty a příprava PDF probíhají v prohlížeči. Zadané hodnoty neodesíláme na server. Při obnovení stránky se hodnoty i uložené varianty vrátí do výchozího stavu. Stažený soubor si uschovejte bezpečně.</p><p>Penzio je soukromá orientační kalkulačka. Výsledky nejsou příslibem výnosu, úředním výpočtem ČSSZ ani osobním investičním doporučením.</p>
+<a class="solid" href="#kalkulacka">Zpět ke kalkulačce</a></div></section>
+</main>
+<footer class="wrap"><span>Penzio · Orientační kalkulačka</span><a href="#metodika">Metodika a soukromí</a></footer>
+<dialog id="dialog"><div class="row"><h2 id="dialogHeading"></h2><button id="close" class="plain" aria-label="Zavřít"><i data-i="X"></i></button></div><div id="dialogText"></div></dialog>
+<div id="notice" role="status" hidden></div>
+</body></html>
