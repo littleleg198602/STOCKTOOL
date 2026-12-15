@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /**
- * StockTool Backtesting v0.1. Read-only, authenticated, chunked to protect FORPSI.
+ * StockTool Backtesting v2.0. Read-only, authenticated, chunked to protect FORPSI.
  */
 require __DIR__ . '/../../data-manager/api/common.php';
 if (($_SERVER['REQUEST_METHOD'] ?? '')!=='GET') {
@@ -41,6 +41,21 @@ $offset=max(0,min(20000,(int)($_GET['offset']??0)));
 $limit=max(1,min($strategy==='ALL'?4:12,(int)($_GET['limit']??8)));
 $paths=glob($cfg['store'].DIRECTORY_SEPARATOR.'*__D1.json')?:[];
 sort($paths,SORT_STRING);
+$series = ($_GET['format'] ?? '') === 'series';
+$version = null;
+if ($series) {
+    // Refuse to mix changing batch membership or file versions during a run.
+    $manifest = hash_init('sha256');
+    foreach ($paths as $file) {
+        $stat = @stat($file);
+        if (!$stat) respond(409,['ok'=>false,'error'=>'history_changed']);
+        hash_update($manifest, basename($file)."|".$stat['mtime']."|".$stat['size']."\n");
+    }
+    $version = hash_final($manifest);
+    if ($offset > 0 && !hash_equals($version,(string)($_GET['snapshot'] ?? ''))) {
+        respond(409,['ok'=>false,'error'=>'history_changed']);
+    }
+}
 $total=count($paths);
 $batch=array_slice($paths,$offset,$limit);
 $results=[];$errors=0;$now=time();
@@ -58,11 +73,12 @@ foreach($batch as $path) {
        !is_array($payload['bars']??null)){
         $errors++;continue;
     }
-    $results[]=bt_analyze_dataset($payload,$strategies,$horizons,$costs,$now);
+    $results[] = $series ? bt_series($payload,$strategies,$now)
+                         : bt_analyze_dataset($payload,$strategies,$horizons,$costs,$now);
 }
 respond(200,[
-    'ok'=>true,'version'=>'backtesting-v0.1','source'=>'MT5 D1',
-    'total'=>$total,'offset'=>$offset,'scanned'=>count($batch),
+    'ok'=>true,'version'=>'backtesting-v2.0','source'=>'MT5 D1',
+    'snapshot'=>$version, 'total'=>$total,'offset'=>$offset,'scanned'=>count($batch),
     'limit'=>$limit,'read_errors'=>$errors,'server_time'=>$now,
     'strategies'=>$strategies,'horizons'=>$horizons,
     'costs_bps'=>$costs,

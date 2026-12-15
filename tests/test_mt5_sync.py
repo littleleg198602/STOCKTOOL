@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "scripts" / "stocktool_mt5_sync.py"
@@ -58,6 +58,27 @@ class TestCompletedCandles(unittest.TestCase):
     def test_no_mt5_bars(self):
         broker = FakeMT5([])
         self.assertIsNone(sync.newest_closed_position(broker, "AAPL", 1, "W1"))
+
+
+class TestDailyHistory(unittest.TestCase):
+    def test_existing_history_is_extended_and_resumes_after_failure(self):
+        broker = MagicMock()
+        broker.copy_rates_from_pos.return_value = [
+            dict(time=t, open=10, high=11, low=9, close=10, tick_volume=1)
+            for t in range(1, 702)]
+        state = {"A|D1": 701}
+        cfg = MagicMock(initial_bars=300, d1_bars=701, delay=0)
+        with patch.object(sync, "newest_closed_position", return_value=(1, 701)), (
+            patch.object(sync, "save_state")
+        ), patch.object(sync, "post_chunk") as post:
+            post.side_effect = [None, ConnectionError("interrupted")]
+            with self.assertRaises(ConnectionError):
+                sync.sync_one(broker, "A", "D1", cfg, "", state)
+            self.assertEqual(state, {"A|D1": 701})
+            post.side_effect = None
+            self.assertEqual(sync.sync_one(broker, "A", "D1", cfg, "", state)[1], 701)
+            self.assertEqual(sync.sync_one(broker, "A", "D1", cfg, "", state)[1], 0)
+            self.assertEqual(state["A|D1|history"]["count"], 701)
 
 
 class TestBarValidation(unittest.TestCase):

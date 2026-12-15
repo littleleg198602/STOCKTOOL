@@ -238,6 +238,8 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--timeframes", default="",
                    help="Vice MT5 intervalu v jediném procesu, např. H1,H4,D1,W1.")
     p.add_argument("--initial-bars", type=int, default=300, help="Počet dokončených svíček při prvním importu (1..5000).")
+    p.add_argument("--d1-bars", type=int, default=2500,
+                   help="Cílový počet uzavřených denních svíček včetně doplnění starších dat (1..5000).")
     p.add_argument("--interval-minutes", type=float, default=15.0, help="Interval kontroly, pokud je --loop.")
     p.add_argument("--delay", type=float, default=0.3, help="Minimální prodleva mezi HTTPS požadavky v sekundách.")
     p.add_argument("--reset-key", action="store_true", help="Při dalším připojení zadat nový API klíč.")
@@ -410,10 +412,30 @@ def sync_one(mt5, symbol: str, timeframe_name: str,
         if completion is None:
             return ("bez dostupné historie", 0)
         newest_pos, latest_closed = completion
-        if last_time >= latest_closed:
+        history_key = state_id + "|history"
+        history = state.get(history_key, {})
+        target = max(cfg.initial_bars, cfg.d1_bars) if timeframe_name == "D1" else cfg.initial_bars
+        backfill = timeframe_name == "D1" and (
+            history.get("target", 0) < target or
+            (history.get("count", 0) < target and time.time() >= history.get("retry_at", 0))
+        )
+        if last_time >= latest_closed and not backfill:
             return ("beze změny", 0)
 
-        if last_time:
+        if backfill:
+            rates = mt5.copy_rates_from_pos(symbol, timeframe, newest_pos, target)
+            if rates is None or len(rates) == 0:
+                return ("historie D1 se nenačetla", 0)
+            # If a terminal was offline longer than the requested window,
+            # include the missing middle before advancing its high-water mark.
+            if last_time and int(rates[0]["time"]) > last_time:
+                gap = mt5.copy_rates_range(symbol, timeframe,
+                    datetime.fromtimestamp(last_time, tz=timezone.utc),
+                    datetime.fromtimestamp(int(rates[0]["time"]), tz=timezone.utc))
+                if gap is None or len(gap) == 0:
+                    return ("chybí návaznost historie D1", 0)
+                rates = [*gap, *rates]
+        elif last_time:
             # Range includes the last acknowledged candle; the server deduplicates.
             dt_from = datetime.fromtimestamp(last_time, tz=timezone.utc)
             dt_to = datetime.fromtimestamp(int(time.time()), tz=timezone.utc)
@@ -430,13 +452,31 @@ def sync_one(mt5, symbol: str, timeframe_name: str,
         if not bars:
             return ("bez nových uzavřených svíček", 0)
         total = 0
-        for pos in range(0, len(bars), 150):
-            chunk = bars[pos:pos + 150]
+        if backfill:
+            # Retry acknowledged chunks idempotently if the previous upload stopped.
+            oldest = history.get("oldest")
+            if oldest and last_time:
+                pending = [b for b in bars if b["t"] < oldest or b["t"] >= last_time]
+            else:
+                pending = bars
+        else:
+            pending = bars
+        for pos in range(0, len(pending), 300):
+            chunk = pending[pos:pos + 300]
             post_chunk(key, symbol, timeframe_name, chunk, cfg.delay)
             # Persist only AFTER a successfully acknowledged server response.
-            state[state_id] = chunk[-1]["t"]
+            state[state_id] = max(last_time, chunk[-1]["t"])
             save_state(state)
             total += len(chunk)
+        if backfill:
+            state[history_key] = {
+                "target": target, "count": len(bars),
+                "oldest": min(history.get("oldest", bars[0]["t"]), bars[0]["t"]),
+                "retry_at": int(time.time()) + 7 * 86400,
+            }
+            save_state(state)
+            if len(bars) < target:
+                log(f"{symbol} D1: dostupných {len(bars)} z {target}, další kontrola za týden.")
         return ("synchronizováno", total)
     finally:
         if not was_selected:
@@ -526,8 +566,8 @@ def main() -> int:
     if not timeframes or any(tf not in TIMEFRAMES for tf in timeframes):
         print("CHYBA: neplatný interval. Povoleno např. --timeframes H1,H4,D1,W1.", file=sys.stderr)
         return 2
-    if not 1 <= cfg.max_symbols <= 20000 or not 1 <= cfg.initial_bars <= 5000:
-        print("Chyba: --max-symbols 1..20000, --initial-bars 1..5000.", file=sys.stderr)
+    if not 1 <= cfg.max_symbols <= 20000 or not 1 <= cfg.initial_bars <= 5000 or not 1 <= cfg.d1_bars <= 5000:
+        print("Chyba: --max-symbols 1..20000, --initial-bars a --d1-bars 1..5000.", file=sys.stderr)
         return 2
     if cfg.delay < 0.1 or not 1 <= cfg.interval_minutes <= 1440:
         print("Chyba: --delay nejméně 0.1 s; --interval-minutes 1..1440.", file=sys.stderr)

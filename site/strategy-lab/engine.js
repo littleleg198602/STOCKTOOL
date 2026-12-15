@@ -14,10 +14,10 @@
     close_below_ema:{name:"Close pod EMA",period:20,value:0},
     sma_cross_up:{name:"SMA křížení nahoru",period:10,value:30},
     sma_cross_down:{name:"SMA křížení dolů",period:10,value:30},
-    break_high:{name:"Průraz maxima předchozích N D1",period:20,value:0},
-    break_low:{name:"Průraz minima předchozích N D1",period:20,value:0},
-    roc_above:{name:"Změna N D1 nad (%)",period:10,value:3},
-    roc_below:{name:"Změna N D1 pod (%)",period:10,value:-3},
+    break_high:{name:"Průraz maxima předchozích N svíček",period:20,value:0},
+    break_low:{name:"Průraz minima předchozích N svíček",period:20,value:0},
+    roc_above:{name:"Změna N svíček nad (%)",period:10,value:3},
+    roc_below:{name:"Změna N svíček pod (%)",period:10,value:-3},
     tick_spike:{name:"Tick volume nad násobkem",period:20,value:1.5},
     green_candle:{name:"Růstová svíčka",period:1,value:0},
     red_candle:{name:"Poklesová svíčka",period:1,value:0}
@@ -196,6 +196,10 @@
     const ctx=ctxArg||context(bars);
     const n=bars.length,warmup=Math.max(55,...[...opts.entry,...opts.exit]
       .map(r=>r.type.startsWith("sma_cross")?Math.round(r.value)+3:r.period+3));
+    const split = Math.floor(n * (100 - opts.oos) / 100);
+    if (split <= warmup + 1 || n - split < 2) {
+      throw Error("Příliš krátká historie pro zvolené indikátory a podíl OOS. Načti více svíček nebo zkrať periodu.");
+    }
     const direction=opts.side==="LONG"?1:-1;
     const feeEach=(opts.spread/2+opts.slippage)/10000;
     const trades=[];
@@ -236,7 +240,12 @@
           stopHit=direction===1?bar.l<=active.stop:bar.h>=active.stop;
         if(active.target!==null)
           targetHit=direction===1?bar.h>=active.target:bar.l<=active.target;
-        if(stopHit){
+        // An opening gap has known precedence over later intrabar extremes.
+        const opensPastTarget = active.entryIndex < i && active.target !== null &&
+          direction * (bar.o - active.target) >= 0;
+        if(opensPastTarget){
+          finish(i,bar.o,"TAKE_PROFIT");
+        }else if(stopHit){
           const worse=direction===1?Math.min(bar.o,active.stop):Math.max(bar.o,active.stop);
           finish(i,worse,"STOP_LOSS");
         }else if(targetHit){
@@ -249,14 +258,14 @@
         const held=i-active.entryIndex+1;
         if(held>=opts.horizon||match(ctx,opts.exit,opts.exitJoin,i))
           pendingExit=true;
-      }else if(pendingEntry===null&&i+1<n&&match(ctx,opts.entry,opts.join,i)){
-        pendingEntry=i;
+      }else if(pendingEntry===null&&match(ctx,opts.entry,opts.join,i)){
+        if(i+1<n) pendingEntry=i;
+        else ignored++;
       }
-      if(!active&&pendingEntry===null&&i===n-1)ignored++;
     }
     if(active||pendingEntry!==null)unfinished++;
     // IS/OOS assignment must use closed trade boundaries only: no leakage.
-    const split=Math.max(warmup+2,Math.min(n-1,Math.floor(n*(1-opts.oos/100))));
+
     const inSample=trades.filter(t=>t.exit_index<split);
     const outSample=trades.filter(t=>t.signal_index>=split);
     const boundary=trades.length-inSample.length-outSample.length;

@@ -119,23 +119,7 @@ function analyze_dataset(array $payload, int $clock): array {
     if ($rsi !== null) $reasons[] = 'RSI(14): '.number_format($rsi, 1, '.', '').'.';
     if ($volumeRatio !== null) $reasons[] = 'Poměr tick volume 20 dní / předchozích 20 dní: '.number_format($volumeRatio, 2, '.', '').'× (nejde o burzovní objem).';
 
-    $rawSetup = 'NONE';
-    if ($uptrend && $close >= $prior20High && $rsi >= 45 && $rsi <= 76) {
-        $rawSetup = 'BREAKOUT';
-        $reasons[] = 'Close překonal maximum předchozích 20 obchodních svíček.';
-    } elseif ($uptrend && $close >= $sma50*0.97 && $close <= $sma50*1.025
-        && $rsi >= 40 && $rsi <= 65) {
-        $rawSetup = 'PULLBACK';
-        $reasons[] = 'Cena je v pásmu -3 % až +2,5 % kolem SMA50.';
-    } elseif ($uptrend && $rsi >= 48 && $rsi <= 70) {
-        $rawSetup = 'TREND';
-        $reasons[] = 'Rostoucí trend s RSI mezi 48 a 70.';
-    } elseif ($close > $sma200 && $rsi >= 35 && $rsi <= 78) {
-        $rawSetup = 'WATCH';
-        $reasons[] = 'Nad SMA200, ale bez kompletní nákupní formace.';
-    } else {
-        $reasons[] = 'Nesplňuje podmínky aktuálních BUY technických filtrů.';
-    }
+    $rawSetup = buy_classify($uptrend, $close, $prior20High, $sma50, $sma200, $rsi, $reasons);
     $setup = $fresh ? $rawSetup : 'STALE';
     if (!$fresh) $reasons[] = 'Pozor: poslední D1 svíčka je starší než 10 dní nebo má neobvyklý čas.';
     $base['setup'] = $setup;
@@ -154,3 +138,25 @@ function analyze_dataset(array $payload, int $clock): array {
     return $base;
 }
 
+
+function buy_classify(bool $uptrend, float $close, float $prior20High, float $sma50,
+                      float $sma200, float $rsi, array &$reasons): string {
+    $rawSetup = 'NONE';
+    if ($uptrend && $close >= $prior20High && $rsi >= 45 && $rsi <= 76) {
+        $rawSetup = 'BREAKOUT';
+        $reasons[] = 'Close překonal maximum předchozích 20 obchodních svíček.';
+    } elseif ($uptrend && $close >= $sma50*0.97 && $close <= $sma50*1.025
+        && $rsi >= 40 && $rsi <= 65) {
+        $rawSetup = 'PULLBACK';
+        $reasons[] = 'Cena je v pásmu -3 % až +2,5 % kolem SMA50.';
+    } elseif ($uptrend && $rsi >= 48 && $rsi <= 70) {
+        $rawSetup = 'TREND';
+        $reasons[] = 'Rostoucí trend s RSI mezi 48 a 70.';
+    } elseif ($close > $sma200 && $rsi >= 35 && $rsi <= 78) {
+        $rawSetup = 'WATCH';
+        $reasons[] = 'Nad SMA200, ale bez kompletní nákupní formace.';
+    } else {
+        $reasons[] = 'Nesplňuje podmínky aktuálních BUY technických filtrů.';
+    }
+    return $rawSetup;
+}

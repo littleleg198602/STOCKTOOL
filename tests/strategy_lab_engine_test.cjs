@@ -124,4 +124,20 @@ test("Monte Carlo is seeded and requires adequate history",()=>{
   assert.ok(a.dd95>=a.ddMedian);
   assert.equal(E.monteCarlo([],200,42).runs,0);
 });
+test("Opening target gaps precede subsequent intrabar stop touches on either side",()=>{
+  for(const side of ["LONG","SHORT"]){
+    const sample=series(100).map(b=>({...b,o:100,c:100,h:101,l:99}));
+    sample[55].c=101;
+    Object.assign(sample[57], side==="LONG"?{o:112,h:114,l:94}:{o:88,h:106,l:86});
+    const result=E.backtest(sample,{...base,side,stopLoss:5,takeProfit:10,
+      entry:[{type:"green_candle",period:1,value:0}]});
+    assert.equal(result.trades[0].reason,"TAKE_PROFIT");
+    assert.equal(result.trades[0].gross_pct,12);
+  }
+});
+test("OOS split stays fixed and unavailable training history is explicit",()=>{
+  assert.equal(E.backtest(series(300),base).split,210);
+  assert.throws(()=>E.backtest(series(100),{...base,
+    entry:[{type:"close_above_sma",period:95,value:0}]}),/krátká historie/);
+});
 console.log("\nStrategy Lab:",count,"offline regression tests passed.");

@@ -7,9 +7,9 @@
 <meta name="description" content="StockTool Strategy Lab – indexy, forex, kovy a komodity ze samostatného Market MT5. No-code builder, generator, databank a robustnost.">
 <title>Strategy Lab | StockTool.eu</title>
 <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
-<link rel="stylesheet" href="./styles.css?v=market2">
-<script defer src="./engine.js?v=market2"></script>
-<script defer src="./app.js?v=market2"></script>
+<link rel="stylesheet" href="./styles.css?v=lab21">
+<script defer src="./engine.js?v=lab21"></script>
+<script defer src="./app.js?v=lab21"></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Přejít do Strategy Lab</a>
@@ -84,7 +84,7 @@
             <div class="section-header"><div class="panel-caption">RISK & EXECUTION</div><span class="section-number">04</span></div>
             <div class="two-fields"><div class="field-row"><label for="stop-loss">Stop Loss (%)</label><input id="stop-loss" type="number" min="0" max="50" step="0.5" value="5"><small>0 = vypnuto</small></div><div class="field-row"><label for="take-profit">Take Profit (%)</label><input id="take-profit" type="number" min="0" max="100" step="0.5" value="10"><small>0 = vypnuto</small></div></div>
             <div class="three-fields"><div class="field-row"><label for="commission">Komise / strana (bps)</label><input id="commission" type="number" min="0" max="100" step="0.5" value="1"></div><div class="field-row"><label for="spread">Celý spread (bps)</label><input id="spread" type="number" min="0" max="100" step="0.5" value="5"></div><div class="field-row"><label for="slippage">Skluz / strana (bps)</label><input id="slippage" type="number" min="0" max="100" step="0.5" value="2"></div></div>
-            <div class="field-row"><label for="oos">Out-of-sample (% historie)</label><input id="oos" type="number" min="15" max="50" step="5" value="30"><small>Posledních 30 % nikdy nepoužíváme k řazení generovaných strategií.</small></div>
+            <div class="field-row"><label for="oos">Out-of-sample (% historie)</label><input id="oos" type="number" min="15" max="50" step="5" value="30"><small>Generátor řadí podle tréninku. Poslední zvolená část historie slouží k ověření.</small></div>
           </div>
           <div class="action-panel"><button class="primary-btn big" id="run-backtest" type="button">▶ Spustit backtest</button><button class="outline-btn" id="download-strategy" type="button">↓ JSON strategie</button><span id="builder-status" role="status">Připraveno ke konfiguraci.</span></div>
         </div>

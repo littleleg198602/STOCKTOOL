@@ -110,43 +110,14 @@ function sh_analyze(array $data, int $now): array {
     $priorVol20 = sh_mean($volumes, 20, 20);
     $volumeRatio = $priorVol20 > 0 ? $vol20 / $priorVol20 : null;
     $downtrend = $close < $sma200 && $sma50 < $sma200 && $sma50 < $sma50prev;
-    $below50 = $close < $sma50;
-    $bearishCandle = $last['c'] < $last['o'];
     $reasons = [];
     $reasons[] = $downtrend
         ? 'Klesající dlouhodobý trend: close i SMA50 pod SMA200 a SMA50 klesá.'
         : 'Plný dlouhodobý klesající trend není potvrzen.';
     $reasons[] = 'RSI(14): ' . number_format($rsi, 1, '.', '') .
         '; 20denní výnos: ' . number_format($return20, 1, '.', '') . ' %.';
-    $raw = 'NONE';
-    // Separate SELL/SHORT rules; not an inversion of BUY Scanner.
-    if ($downtrend && $close < $prior20Low && $rsi >= 30 && $rsi <= 60) {
-        $raw = 'BREAKDOWN';
-        $reasons[] = 'Close prorazil minimum předchozích 20 dokončených svíček.';
-    } elseif ($downtrend && $below50 && $last['h'] >= 0.98*$sma50 &&
-              $bearishCandle && $rsi >= 32 && $rsi <= 65) {
-        $raw = 'FAILED_RALLY';
-        $reasons[] = 'Neúspěšný návrat k SMA50: denní high v blízkosti SMA50, poklesová svíčka uzavřela pod SMA50.';
-    } elseif ($downtrend && $below50 && $return20 <= -3.0 &&
-              $rsi >= 30 && $rsi <= 65) {
-        $raw = 'DOWNTREND';
-        $reasons[] = 'Pokračující slabost: klesající trend a nejméně 3% pokles za 20 svíček.';
-    } elseif ($close < $sma200 && ($below50 || $return20 < -3.0)) {
-        $raw = 'WATCH';
-        $reasons[] = 'Akcie je slabá, ale technická SHORT formace není potvrzena.';
-    } else {
-        $reasons[] = 'Aktuální technická struktura nesplňuje SHORT filtr.';
-    }
-
-    // Short squeeze / snapback risks. Flags are intentionally conservative:
-    // low RSI, steep decline, excessive volatility can invalidate entry.
-    $riskFlags = [];
-    if ($rsi < 30.0) $riskFlags[] = 'RSI pod 30: překoupení shortů / riziko rychlého odrazu.';
-    if ($vs50 < -12.0) $riskFlags[] = 'Cena více než 12 % pod SMA50: protažený pokles.';
-    if ($return5 <= -15.0) $riskFlags[] = 'Více než 15% propad za 5 svíček: riziko prudké korekce.';
-    if ($atrPct >= 7.0) $riskFlags[] = 'ATR nad 7 % ceny: vysoká denní volatilita.';
-    if ($n >= 2 && $last['c'] / $bars[$n-2]['c'] >= 1.10)
-        $riskFlags[] = 'Poslední svíčka rostla více než 10 %: riziko obratu / squeeze.';
+    [$raw,$riskFlags] = sh_classify($downtrend, $last, $prior20Low, $sma50, $sma200,
+        $rsi, $return5, $return20, $vs50, $atrPct, $bars[$n-2]['c'], $reasons);
     if ($invalid > 0 || $duplicates > 0)
         $riskFlags[] = 'Historie má neplatné nebo duplicitní svíčky.';
 
@@ -182,3 +153,41 @@ function sh_analyze(array $data, int $now): array {
     return $out;
 }
 
+
+function sh_classify(bool $downtrend, array $last, float $prior20Low, float $sma50,
+                     float $sma200, float $rsi, float $return5, float $return20,
+                     float $vs50, float $atrPct, float $priorClose, array &$reasons): array {
+    $close = $last['c'];
+    $below50 = $close < $sma50;
+    $bearishCandle = $close < $last['o'];
+    $raw = 'NONE';
+    // Separate SELL/SHORT rules; not an inversion of BUY Scanner.
+    if ($downtrend && $close < $prior20Low && $rsi >= 30 && $rsi <= 60) {
+        $raw = 'BREAKDOWN';
+        $reasons[] = 'Close prorazil minimum předchozích 20 dokončených svíček.';
+    } elseif ($downtrend && $below50 && $last['h'] >= 0.98*$sma50 &&
+              $bearishCandle && $rsi >= 32 && $rsi <= 65) {
+        $raw = 'FAILED_RALLY';
+        $reasons[] = 'Neúspěšný návrat k SMA50: denní high v blízkosti SMA50, poklesová svíčka uzavřela pod SMA50.';
+    } elseif ($downtrend && $below50 && $return20 <= -3.0 &&
+              $rsi >= 30 && $rsi <= 65) {
+        $raw = 'DOWNTREND';
+        $reasons[] = 'Pokračující slabost: klesající trend a nejméně 3% pokles za 20 svíček.';
+    } elseif ($close < $sma200 && ($below50 || $return20 < -3.0)) {
+        $raw = 'WATCH';
+        $reasons[] = 'Akcie je slabá, ale technická SHORT formace není potvrzena.';
+    } else {
+        $reasons[] = 'Aktuální technická struktura nesplňuje SHORT filtr.';
+    }
+
+    // Short squeeze / snapback risks. Flags are intentionally conservative:
+    // low RSI, steep decline, excessive volatility can invalidate entry.
+    $riskFlags = [];
+    if ($rsi < 30.0) $riskFlags[] = 'RSI pod 30: překoupení shortů / riziko rychlého odrazu.';
+    if ($vs50 < -12.0) $riskFlags[] = 'Cena více než 12 % pod SMA50: protažený pokles.';
+    if ($return5 <= -15.0) $riskFlags[] = 'Více než 15% propad za 5 svíček: riziko prudké korekce.';
+    if ($atrPct >= 7.0) $riskFlags[] = 'ATR nad 7 % ceny: vysoká denní volatilita.';
+    if ($last['c'] / $priorClose >= 1.10)
+        $riskFlags[] = 'Poslední svíčka rostla více než 10 %: riziko obratu / squeeze.';
+    return [$raw, $riskFlags];
+}
