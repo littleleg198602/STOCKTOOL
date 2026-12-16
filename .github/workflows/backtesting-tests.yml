@@ -45,7 +45,7 @@ jobs:
           node --check site/backtesting/app.js
           node --check site/backtesting/research.js
       - name: Portfolio and validation tests
-        run: node tests/backtesting_research_test.cjs
+        run: node tests/backtesting_research_test.cjs --compare-php
       - name: Offline browser checks with synthetic API responses
         run: |
           python3 -m pip install playwright==1.51.0

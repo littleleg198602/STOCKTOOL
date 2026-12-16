@@ -14,7 +14,7 @@
     let sum=0,last=-Infinity;
     for(let i=0;i<bars.length;i++){
       const b=bars[i],t=day(Number(b.t)+3600*offset);
-      if(!Number.isFinite(t)||t<=last||!(b.o>0&&b.c>0)) throw Error("Neplatná D1 indexu.");
+      if(!Number.isFinite(t)||t<=last||!Number.isFinite(+b.o)||!Number.isFinite(+b.c)||!(b.o>0&&b.c>0)) throw Error("Neplatná D1 indexu.");
       last=t;
       sum+=Number(b.c);
       if(i>=200) sum-=Number(bars[i-200].c);
@@ -47,6 +47,8 @@
     if(!dates.length) throw Error("Pro zvolené období nejsou platná data D1.");
     const index=markets[options.regimeIndex];
     if(options.regime!=="all"&&!index?.size) throw Error("Pro filtr režimu je potřeba index D1.");
+    if(options.regime!=="all"&&!dates.some(t=>index.has(t)&&index.get(t).regime!=="unknown"))
+      throw Error("Ve vybraném období chybí režim trhu. Ověř data indexu a 200 svíček pro SMA.");
     return {universe,dates,options,markets,index};
   }
   function eligible(ctx,date){

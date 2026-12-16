@@ -78,6 +78,7 @@ test("paired benchmark needs both dates, regime uses only signal close",()=>{
   index.delete(time(212));
   assert.equal(R.compare(g.trades,index).excess,null);
   assert.throws(()=>context([a],{regime:"bull"}));
+  assert.throws(()=>context([a],{regime:"bull"},{sp:R.indexSeries(rows.slice(0,100),1)}));
 });
 test("duplicates and malformed data fail closed",()=>{
   const a=ticker("A");
@@ -104,3 +105,34 @@ test("seeded block bootstrap and insufficient data",()=>{
   assert.equal(R.bootstrap(r.map(()=>0)),null);
   assert.equal(R.bootstrap(r.map(()=>-.001)).loss,100);
 });
+
+if(process.argv.includes("--compare-php")){
+  test("PHP and web agree on accepted fills, directions, overlap, costs and unmatched signals",()=>{
+    const {execFileSync}=require("node:child_process");
+    const output=execFileSync("php",["tests/backtesting_engine_test.php","--compare-browser"],
+      {encoding:"utf8",maxBuffer:10*1024*1024});
+    const cases=JSON.parse(output.trim().split("\n").at(-1));
+    let checked=0;
+    for(const fixture of cases){
+      const ctx=context([fixture.row],{costs:fixture.costs});
+      for(const group of fixture.groups){
+        const g=R.sample(ctx,group.strategy,group.horizon);
+        assert.equal(g.trades.length,group.count);
+        assert.equal(g.seen,group.signals_seen);
+        assert.equal(g.overlap,group.overlap_skipped);
+        assert.equal(g.unclosed,group.unclosed);
+        g.trades.forEach((trade,i)=>{
+          const reference=group.trades[i];
+          for(const key of ["symbol","side","setup","signal_time","entry_time","exit_time"])
+            assert.equal(trade[key],reference[key]);
+          for(const key of ["gross_pct","net_pct","panic_long_net_pct","entry","exit"]){
+            if(key in reference)assert.ok(Math.abs(trade[key]-reference[key])<=.00001001,key);
+            else assert.equal(trade[key],undefined);
+          }
+        });
+        checked++;
+      }
+    }
+    assert.equal(checked,60);
+  });
+}

@@ -45,7 +45,7 @@
   function showSignedIn(value){
     signedIn=value;
     $("login-controls").hidden=value;
-    $("logout-button").disabled=!value;
+    $("logout-button").disabled=!value||running;
   }
   async function restoreLogin(){
     try{
@@ -53,6 +53,7 @@
         method:"GET",cache:"no-store",credentials:"same-origin"
       });
       const data=await r.json();
+      if(running||signedIn)return;
       if(r.ok&&data.ok&&data.authenticated){
         showSignedIn(true);
         status("Přihlášeno automaticky. Backtest můžeš spustit.");
@@ -61,6 +62,7 @@
         status("Při prvním použití zadej stávající API klíč. Příště si tě StockTool zapamatuje.");
       }
     }catch(e){
+      if(running||signedIn)return;
       showSignedIn(false);status("Nelze ověřit přihlášení: "+e.message,true);
     }
   }
@@ -152,7 +154,7 @@
     $("risk-warning").textContent="Spusť test se zvoleným nastavením.";
   }
   function setProgress(done,total){
-    const pct=total<=0?(completed?100:0):Math.min(100,Math.round(done/total*100));
+    const pct=completed?100:total<=0?0:Math.min(99,Math.round(done/total*100));
     $("progress-bar").style.width=pct+"%";
     $("progress-number").textContent=pct+" %";
     $("progress-label").textContent=running?
@@ -177,8 +179,10 @@
     catch(e){return toast(e.message,true);}
     if(location.protocol!=="https:")return toast("Backtest vyžaduje HTTPS.",true);
     if(!signedIn){
+      setRunning(true);
+      $("stop-button").disabled=true;
       try{await loginOnce();}
-      catch(e){status(e.message,true);return toast(e.message,true);}
+      catch(e){setRunning(false);status(e.message,true);return toast(e.message,true);}
     }
     scanOptions=options;
     cancelRequested=false;clearResults();
@@ -247,7 +251,7 @@
       $("copy-tickers").disabled=false;
       toast("Backtest dokončen. Výsledky, modelované náklady a jednotlivé obchody jsou připravené.");
     }catch(e){
-      const processed=rows.length;
+      const processed=offset;
       clearResults();
       if(e.name==="AbortError"||cancelRequested){
         cancelRequested=true;
@@ -459,6 +463,7 @@
       setCell(tr,fmt(b.excess),colorFor(b.excess));
       $("comparison").append(tr);
     }
+    const regimeDays=research.dates.filter(t=>research.index?.has(t)&&research.index.get(t).regime!=="unknown").length;
     $("index-note").textContent="Průměr na obchod s totožným datem vstupu a výstupu (open → open). Index je vždy LONG bez nákladů. Časy otevření se mohou lišit. "+
       issues.markets.join(" · ");
     const paired=groups.filter(x=>x.strategy==="PRESSURE_CONTINUATION");
@@ -476,7 +481,7 @@
       $("pair-table").append(tr);
     }
     const names={bull:"Růst",flat:"Do strany",bear:"Pokles",unknown:"Bez historie"};
-    $("regimes").textContent=o.indices[o.regimeIndex]+" · závěr indexu vůči SMA200 v den signálu, pásmo ±2 % · "+
+    $("regimes").textContent=o.indices[o.regimeIndex]+" · pokrytí režimu "+fmt(regimeDays)+" / "+fmt(research.dates.length)+" dnů · závěr indexu vůči SMA200 v den signálu, pásmo ±2 % · "+
       stats.regimes.map(r=>names[r.name]+" "+percent(r.avg)+" ("+fmt(r.count)+")").join("  /  ");
     $("sensitivity").textContent="Různých dní vstupu "+fmt(stats.days)+" · průměr při stejné váze každého dne vstupu "+
       percent(stats.dayMean)+" · průměr po vyřazení pěti nejlepších obchodů "+percent(stats.trimmed)+".";
@@ -640,7 +645,7 @@
       "Backtest zahrnuje pouze soucasne ulozene tickery, bez delistovanych akcii.",
       "Gross a NET zahrnuji ceny OPEN; NET modeluje komise, spread, slippage.",
       "SHORT: borrow fee, margin, shortability ani financovani nejsou modelovany.",
-      "DD: synteticka posloupnost vysledku, nikoliv realne portfolio.",
+      "Max DD v tabulce je synteticky. Denni DD uctu viz detail vybraneho scenare.",
       "Naklady bps: komise / strana "+costs.commission+"; cely spread "+costs.spread+
         "; slippage / strana "+costs.slippage,
       "Analyzovano: "+rows.length+" datasetu; nevalidni: "+issues.bad+

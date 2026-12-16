@@ -146,3 +146,15 @@ bt_assert(array_column($shortRun['groups'],'horizon')===[5,60], 'Missing history
 $pair=bt_trade($prices,0,'SYNTH','PRESSURE_CONTINUATION','PANIC',2,$paid);
 bt_assert($pair['panic_long_net_pct']===$buyPaid['net_pct'], 'Paired LONG fills include both costs');
 echo PHP_EOL.'BACKTESTING ENGINE offline regression tests passed.'.PHP_EOL;
+// Optional CLI bridge for cross-checking the browser against the PHP reference.
+if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === '--compare-browser') {
+    $cases = [];
+    foreach ([$fixture, $crash] as $input) {
+        $cases[] = [
+            'row' => bt_series($input, BT_STRATEGIES, time()),
+            'costs' => $paid,
+            'groups' => bt_analyze_dataset($input, BT_STRATEGIES, BT_HORIZONS, $paid, time())['groups']
+        ];
+    }
+    echo json_encode($cases, JSON_THROW_ON_ERROR).PHP_EOL;
+}
