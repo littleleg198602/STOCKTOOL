@@ -46,6 +46,7 @@ def main():
         print(p.inner_text("#positions"),p.inner_text("#comparison"))
         p.select_option("#result-strategy","PRESSURE_CONTINUATION")
         assert "LONG" in p.inner_text("#paired")
+        assert p.locator("#pair-table tr").count()==4
         p.select_option("#result-horizon","60")
         assert "60 D1" in p.inner_text("#portfolio-title")
         for btn in ["daily-csv","export-report","export-csv"]:
@@ -59,7 +60,10 @@ def main():
             p.wait_for_timeout(100)
             print(width,p.evaluate("document.documentElement.scrollWidth"))
             p.locator("#research").scroll_into_view_if_needed()
-            assert p.evaluate("document.documentElement.scrollWidth")<=width+1
+            assert p.evaluate("document.documentElement.scrollWidth")<=width+1, p.evaluate(
+                """Array.from(document.querySelectorAll('body *')).filter(e=>
+                  !e.closest('.table-scroll') && e.getBoundingClientRect().right>innerWidth+1)
+                  .map(e=>[e.tagName,e.className,e.id,e.getBoundingClientRect().right]).slice(0,12)""")
         p.fill("#capital","50000")
         assert p.is_hidden("#research") and p.is_disabled("#export-report")
         flags.add("change");run()

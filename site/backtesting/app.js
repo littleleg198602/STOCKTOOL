@@ -461,14 +461,19 @@
     }
     $("index-note").textContent="Průměr na obchod s totožným datem vstupu a výstupu (open → open). Index je vždy LONG bez nákladů. Časy otevření se mohou lišit. "+
       issues.markets.join(" · ");
-    $("paired").hidden=g.strategy!=="PRESSURE_CONTINUATION";
-    if(!$("paired").hidden){
-      const trades=g.trades.filter(t=>t.panic_long_net_pct!=null);
+    const paired=groups.filter(x=>x.strategy==="PRESSURE_CONTINUATION");
+    $("paired").hidden=!paired.length;
+    $("pair-table").replaceChildren();
+    for(const group of paired){
+      const trades=group.trades.filter(t=>t.panic_long_net_pct!=null);
       const short=metric(trades);
       const long=metric(trades.map(t=>({...t,net_pct:t.panic_long_net_pct})));
-      $("paired").textContent="PANIC na stejných "+fmt(short.count)+" obchodech po nákladech · SHORT "+
-        percent(short.avg)+" · LONG "+percent(long.avg)+" · medián LONG "+percent(long.median)+
-        " · PF LONG "+fmt(long.pf,"×")+". Samostatný PANIC LONG navíc hledá paniku i při jiné hlavní formaci.";
+      const tr=document.createElement("tr");
+      setCell(tr,fmt(group.horizon," D1"));setCell(tr,fmt(short.count));
+      setCell(tr,fmt(new Set(trades.map(t=>R.day(t.entry_time))).size));
+      setCell(tr,percent(short.avg),colorFor(short.avg));setCell(tr,percent(long.avg),colorFor(long.avg));
+      setCell(tr,percent(long.median));setCell(tr,fmt(long.pf,"×"));
+      $("pair-table").append(tr);
     }
     const names={bull:"Růst",flat:"Do strany",bear:"Pokles",unknown:"Bez historie"};
     $("regimes").textContent=o.indices[o.regimeIndex]+" · závěr indexu vůči SMA200 v den signálu, pásmo ±2 % · "+

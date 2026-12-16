@@ -174,7 +174,11 @@
       <h3>Srovnání uzavřených obchodů s trhem</h3>
       <div class="table-scroll"><table><thead><tr><th>Index LONG</th><th>Spárováno</th><th>Chybí</th><th>Strategie netto</th><th>Index hrubý</th><th>Rozdíl v p. b.</th></tr></thead><tbody id="comparison"></tbody></table></div>
       <p class="summary-note" id="index-note"></p>
-      <p class="risk-warning" id="paired" hidden></p>
+      <div id="paired" hidden>
+        <h3>PANIC · nákup a short na stejných obchodech</h3>
+        <div class="table-scroll"><table><thead><tr><th>Horizont</th><th>Párů</th><th>Dní vstupu</th><th>SHORT netto</th><th>LONG netto</th><th>Medián LONG</th><th>PF LONG</th></tr></thead><tbody id="pair-table"></tbody></table></div>
+        <p class="summary-note">Pouze přijaté signály PANIC původní strategie pokračování SHORT. Samostatný PANIC LONG vyhodnocuje paniku i při jiné hlavní formaci a má vlastní pravidlo pro překryvy.</p>
+      </div>
       <h3>Režim trhu a citlivost na jednotlivé obchody</h3>
       <p class="summary-note" id="regimes"></p><p class="summary-note" id="sensitivity"></p>
       <h3>Walk-forward · volba horizontu na starších datech</h3>

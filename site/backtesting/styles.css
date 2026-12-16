@@ -116,3 +116,15 @@ body{background:radial-gradient(ellipse 660px 590px at 84% 0%,#70492336,transpar
 #research .table-scroll{max-height:none}
 #research .risk-warning{line-height:1.6}
 @media(max-width:480px){.simulation .cost-grid:not(.double){grid-template-columns:1fr 1fr}.simulation .cost-grid.double{grid-template-columns:1fr}}
+
+@media(max-width:530px){
+ .header .beta-badge{display:none}
+ .header-inner{gap:6px}
+ .hero .data-source,.hero-text,.filter-controls,.filter-controls select,.toolbar-buttons,.control-head>div,.results-head>div{max-width:100%;min-width:0}
+ .hero .data-source{flex-wrap:wrap}
+ .hero h1{font-size:clamp(37px,11vw,48px)}
+ .configuration,.workspace{grid-template-columns:minmax(0,1fr)}
+ .control-box,.cost-grid label,.filter-controls .search-field{min-width:0}
+ .engine-actions .btn,.toolbar-buttons .btn{white-space:normal}
+ .stats,.panel,.notice,.rules,.hero-text{overflow-wrap:anywhere}
+}
