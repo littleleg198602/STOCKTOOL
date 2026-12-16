@@ -60,7 +60,7 @@ py -3 "%WORK%\stocktool_mt5_market_sync.py" --terminal-path "%MARKET_MT5%" --dis
 if errorlevel 1 goto failed_cleanup
 echo.
 echo TEST: prvnich 8 instrumentu, H1 H4 D1 W1 a 250 svíček.
-py -3 "%WORK%\stocktool_mt5_market_sync.py" --terminal-path "%MARKET_MT5%" --once --max-symbols 8 --timeframes H1,H4,D1,W1 --initial-bars 250
+py -3 "%WORK%\stocktool_mt5_market_sync.py" --terminal-path "%MARKET_MT5%" --once --max-symbols 8 --timeframes H1,H4,D1,W1 --initial-bars 250 --d1-bars 250
 if errorlevel 1 goto failed_cleanup
 echo.
 echo HOTOVO. Data jsou v Market Data Manageru a Strategy Lab.

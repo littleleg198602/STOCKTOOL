@@ -104,3 +104,27 @@ body{background:radial-gradient(ellipse 660px 590px at 84% 0%,#70492336,transpar
 
 /* Cross-link to no-code Strategy Lab */
 .hero .lab-link{margin-top:14px!important;font-size:12px!important}.lab-link a{color:#baf4dd;font-weight:770;text-decoration:underline;text-decoration-color:#448872;text-underline-offset:4px}.lab-link a:hover{color:#f9ca8f}
+
+.simulation .cost-grid.double{grid-template-columns:repeat(2,minmax(0,1fr))}
+.simulation input,.simulation select{min-width:0;width:100%;color-scheme:dark}
+#research [hidden],#research[hidden]{display:none}
+#research h3{margin:26px 0 12px;font-size:17px}
+#research details{margin:14px 0;color:#a6c4d2;line-height:1.55;font-size:13px}
+#research summary{cursor:pointer;color:#f8bf82}
+#research .summary-note{font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+#research .mini-metrics strong{overflow-wrap:anywhere}
+#research .table-scroll{max-height:none}
+#research .risk-warning{line-height:1.6}
+@media(max-width:480px){.simulation .cost-grid:not(.double){grid-template-columns:1fr 1fr}.simulation .cost-grid.double{grid-template-columns:1fr}}
+
+@media(max-width:530px){
+ .header .beta-badge{display:none}
+ .header-inner{gap:6px}
+ .hero .data-source,.hero-text,.filter-controls,.filter-controls select,.toolbar-buttons,.control-head>div,.results-head>div{max-width:100%;min-width:0}
+ .hero .data-source{flex-wrap:wrap}
+ .hero h1{font-size:clamp(37px,11vw,48px)}
+ .configuration,.workspace{grid-template-columns:minmax(0,1fr)}
+ .control-box,.cost-grid label,.filter-controls .search-field{min-width:0}
+ .engine-actions .btn,.toolbar-buttons .btn{white-space:normal}
+ .stats,.panel,.notice,.rules,.hero-text{overflow-wrap:anywhere}
+}

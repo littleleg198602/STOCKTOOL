@@ -219,6 +219,33 @@
     setConnection("Přihlášeno · Market Data Manager obsahuje "+catalog.length+" instrumentů.");
     if(!catalog.length)setDataState("Market Data Manager zatím nemá žádná data. Nejdřív spusť import z druhého MT5.");
   }
+  let dataRevision = 0;
+  function clearReport(){
+    lastResult=null;
+    for(const id of ["m-trades","m-win","m-pf","m-net","m-dd","m-avg",
+      "is-trades","is-win","is-pf","is-avg","oos-trades","oos-win","oos-pf","oos-avg",
+      "rob-dd50","rob-dd95","rob-stress","rob-oos-count"]) $(id).textContent="—";
+    $("validation-note").textContent="Po výpočtu se zobrazí hranice tréninku a ověření.";
+    $("robustness-note").textContent="Nejdřív proveď backtest v Rule Builderu.";
+    $("download-trades").disabled=true;
+    $("trade-rows").replaceChildren();
+    drawChart();
+  }
+  function invalidateData(){
+    dataRevision++;
+    genCancel=true;
+    generated=[];
+    renderGenerated();
+    marketBars=null;
+    marketContext=null;
+    dataSymbol="";
+    dataTimeframe="";
+    $("bars-count").textContent="—";
+    $("bars-period").textContent="Bez dat";
+    $("gen-progress-label").textContent="Načti historii a spusť nový výpočet.";
+    $("gen-progress-bar").style.width="0%";
+    clearReport();
+  }
   async function loadData(quiet=false){
     if(!signedIn){
       try{await loginOnce();}
@@ -232,19 +259,17 @@
       String(d.symbol).toUpperCase()===requested && String(d.timeframe).toUpperCase()===tf)){
       return alertUser(requested+" nemá v Market Data Manageru dostupný interval "+tf+".",true);
     }
+    invalidateData();
+    const revision = dataRevision;
     const button=$("load-data");button.disabled=true;
     setDataState("Načítám "+requested+" / "+tf+"…");
     try{
       const payload=await getJSON("../market-data/api/candles.php?symbol="+
         encodeURIComponent(requested)+"&timeframe="+encodeURIComponent(tf)+"&limit=5000");
+      if(revision !== dataRevision) return;
+      if(payload.symbol !== requested || payload.timeframe !== tf) throw Error("Nesouhlasí instrument nebo interval v odpovědi.");
       const verified=E.verifyBars(payload.bars||[]);
       marketBars=verified;marketContext=E.context(verified);dataSymbol=requested;dataTimeframe=tf;
-      lastResult=null;
-      for(const id of ["m-trades","m-win","m-pf","m-net","m-dd","m-avg",
-        "is-trades","is-win","is-pf","is-avg","oos-trades","oos-win","oos-pf","oos-avg"])$(id).textContent="—";
-      $("download-trades").disabled=true;
-      $("trade-rows").replaceChildren();
-      drawChart();
       $("symbol").value=requested;
       $("bars-count").textContent=fmt(verified.length);
       $("bars-period").textContent=date(verified[0].t)+" — "+date(verified[verified.length-1].t);
@@ -253,6 +278,7 @@
       try{localStorage.setItem("stocktool_strategy_lab_market_symbol_v1",requested);}catch{}
       if(!quiet)alertUser(requested+" / "+tf+": načteno "+verified.length+" svíček.");
     }catch(e){
+      if(revision !== dataRevision) return;
       marketBars=null;marketContext=null;dataSymbol="";dataTimeframe="";
       $("bars-count").textContent="—";
       setDataState("Chyba načtení: "+e.message);
@@ -269,6 +295,8 @@
 
   function metric(id,v,u=""){const el=$(id);el.textContent=fmt(v,u);el.classList.toggle("positive",v!=null&&v>0&&["m-net","m-avg","is-avg","oos-avg"].includes(id));el.classList.toggle("negative",v!=null&&v<0);}
   function showResults(run){
+    if(!marketBars || run.config.symbol !== dataSymbol || run.config.timeframe !== dataTimeframe)
+      throw Error("Výsledek neodpovídá načteným datům. Spusť nový test.");
     lastResult=run;
     for(const [id,val,unit]of [
       ["m-trades",run.all.trades],["m-win",run.all.winrate,"%"],
@@ -279,9 +307,10 @@
       ["oos-trades",run.oos.trades],["oos-win",run.oos.winrate,"%"],
       ["oos-pf",run.oos.pf,"×"],["oos-avg",run.oos.avg,"%"]
     ])metric(id,val,unit||"");
-    $("split-is-text").textContent=(100-run.config.oos)+" % IN-SAMPLE";
-    $("split-oos-text").textContent=run.config.oos+" % OUT-OF-SAMPLE";
-    $("split-is-bar").style.width=(100-run.config.oos)+"%";
+    const share = 100 * run.split / run.count;
+    $("split-is-text").textContent=fmt(share,"%")+" IS · "+run.split+" svíček";
+    $("split-oos-text").textContent=fmt(100-share,"%")+" OOS · "+(run.count-run.split)+" svíček";
+    $("split-is-bar").style.width=share+"%";
     $("validation-note").textContent="Hranice: "+date(run.split_time)+
       " · "+run.boundary+" obchody překročily hranici a nejsou v IS ani OOS."+
       (run.oos.trades<5?" OOS obsahuje méně než 5 obchodů: z výsledku nevyvozuj spolehlivou výhodu.":"");
@@ -345,6 +374,7 @@
     $("run-backtest").disabled=true;
     try{
       await ensureData();
+      clearReport();
       const c=getConfig();c.symbol=dataSymbol;
       const res=E.backtest(marketBars,c,marketContext);
       showResults(res);
@@ -400,12 +430,13 @@
   }
   function exportTrades(){
     if(!lastResult?.trades.length)return alertUser("Zatím žádné uzavřené obchody.",true);
-    const columns=["signal_time","entry_time","exit_time","side","entry","exit","gross_pct","net_pct","reason"];
+    const columns=["symbol","timeframe","signal_time","entry_time","exit_time","side","entry","exit","gross_pct","net_pct","reason"];
     const lines=[columns.join(";")];
-    for(const t of lastResult.trades){
+    for(const trade of lastResult.trades){
+      const t={...trade,timeframe:lastResult.config.timeframe};
       lines.push(columns.map(k=>'"'+String(t[k]??"").replace(/"/g,'""')+'"').join(";"));
     }
-    download(lines.join("\r\n")+"\r\n","StockTool_StrategyLab_Trades_"+dataSymbol+".csv","text/csv;charset=utf-8");
+    download(lines.join("\r\n")+"\r\n","StockTool_StrategyLab_Trades_"+lastResult.config.symbol+"_"+lastResult.config.timeframe+".csv","text/csv;charset=utf-8");
   }
   function renderBank(){
     const body=$("bank-results");body.replaceChildren();
@@ -418,7 +449,7 @@
       const actions=make("td");
       actions.append(button("Otevřít",()=>{
         putConfig(c);if(item.symbol)$("symbol").value=item.symbol;
-        lastResult=null;switchTab("builder");
+        invalidateData();switchTab("builder");
         alertUser("Nastavení načteno. Pro aktuální čísla spusť backtest.");
       }),button("Smazat",()=>{
         bank=bank.filter(x=>x.id!==item.id);persistBank();renderBank();
@@ -463,6 +494,7 @@
       for(const val of cells)tr.append(make("td",{},val));
       const action=make("td");
       action.append(button("Testovat",()=>{
+        if(cfg.symbol!==dataSymbol || cfg.timeframe!==dataTimeframe) return alertUser("Načti znovu původní data.",true);
         putConfig(cfg);switchTab("builder");
         showResults(r);setStatus("Načten výsledek generátoru pro "+dataSymbol+".");
       }),button("Uložit",()=>saveToBank(cfg,r)));
@@ -480,12 +512,22 @@
         !Number.isFinite(minPf)||minPf<0||minPf>20)
         throw Error("Zkontroluj nastavení generátoru.");
       const plans=E.makeVariations(base,total,seed);
+      const revision = dataRevision;
+      let insufficient = 0;
       generated=[];genCancel=false;isGenerating=true;genProgress=0;
       $("run-generator").disabled=true;$("cancel-generator").disabled=false;
       renderGenerated();
       for(let i=0;i<plans.length;i++){
+        if(revision !== dataRevision) return;
         if(genCancel)break;
-        const cfg=plans[i],res=E.backtest(marketBars,cfg,marketContext);
+        const cfg=plans[i];
+        let res;
+        try { res=E.backtest(marketBars,cfg,marketContext); }
+        catch(error){
+          if(!error.message.startsWith("Příliš krátká historie")) throw error;
+          insufficient++;
+          continue;
+        }
         if(res.is.trades>=minTrades&&res.is.pf!==null&&
           res.is.pf>=minPf&&(res.is.avg??0)>0){
           generated.push({config:cfg,report:res});
@@ -498,6 +540,8 @@
           await new Promise(resolve=>setTimeout(resolve,0));
         }
       }
+      if(revision !== dataRevision) return;
+      if(insufficient) $("gen-progress-label").textContent="Krátká historie u "+insufficient+" z "+total+" variant.";
       generated.sort((a,b)=>generatedScore(b)-generatedScore(a));
       generated=generated.slice(0,20);
       renderGenerated();
@@ -510,10 +554,14 @@
   async function robustness(){
     try{
       if(!lastResult||!marketBars)throw Error("Nejdřív spusť backtest v Rule Builderu.");
+      if(lastResult.config.symbol!==dataSymbol || lastResult.config.timeframe!==dataTimeframe ||
+         $("symbol").value.trim().toUpperCase()!==dataSymbol || $("timeframe").value!==dataTimeframe)
+        throw Error("Změnil se zdroj dat. Spusť nový backtest.");
       const mc=E.monteCarlo(lastResult.trades,200,42);
       const old=lastResult.config;
-      const stress={...old,commission:Math.min(100,old.commission*2),
-        spread:Math.min(100,old.spread*2),slippage:Math.min(100,old.slippage*2)};
+      if(Math.max(old.commission,old.spread,old.slippage)>50)
+        throw Error("Zdvojené náklady překračují limit 100 bps. Sniž výchozí hodnotu.");
+      const stress={...old,commission:old.commission*2,spread:old.spread*2,slippage:old.slippage*2};
       const stressed=E.backtest(marketBars,stress,marketContext);
       $("rob-dd50").textContent=fmt(mc.ddMedian,"%");
       $("rob-dd95").textContent=fmt(mc.dd95,"%");
@@ -573,7 +621,7 @@
     });
     for(const b of document.querySelectorAll(".nav-item[data-tab]"))
       b.addEventListener("click",()=>switchTab(b.dataset.tab));
-    $("reset-config").addEventListener("click",()=>{putConfig(defaultConfig);setStatus("Výchozí nastavení obnoveno.");});
+    $("reset-config").addEventListener("click",()=>{invalidateData();putConfig(defaultConfig);setStatus("Výchozí nastavení obnoveno.");});
     $("save-config").addEventListener("click",()=>{
       try{
         const cfg=getConfig();
@@ -597,9 +645,10 @@
     $("load-data").addEventListener("click",()=>loadData());
     $("api-key").addEventListener("keydown",e=>{if(e.key==="Enter")loadData();});
     $("symbol").addEventListener("keydown",e=>{if(e.key==="Enter")loadData();});
-    $("symbol").addEventListener("change",syncTimeframeOptions);
-    $("timeframe").addEventListener("change",()=>{setDataState("Změněn interval – načti nové svíčky.");});
-    $("oos").addEventListener("change",()=>{const n=Number($("oos").value);
+    $("symbol").addEventListener("input",invalidateData);
+    $("symbol").addEventListener("change",()=>{invalidateData();syncTimeframeOptions();});
+    $("timeframe").addEventListener("change",()=>{invalidateData();setDataState("Změněn interval – načti nové svíčky.");});
+    $("oos").addEventListener("change",()=>{clearReport();const n=Number($("oos").value);
       if(n>=15&&n<=50){
         $("split-is-text").textContent=(100-n)+" % IN-SAMPLE";
         $("split-oos-text").textContent=n+" % OUT-OF-SAMPLE";

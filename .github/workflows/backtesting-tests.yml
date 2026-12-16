@@ -5,6 +5,8 @@ on:
     paths:
       - 'site/backtesting/**'
       - 'tests/backtesting_engine_test.php'
+      - 'tests/backtesting_research_test.cjs'
+      - 'tests/backtesting_ui_test.py'
       - 'site/buy-scanner/api/**'
       - 'site/short-scanner/api/short_rules.php'
       - 'site/market-pressure/api/pressure_rules.php'
@@ -39,4 +41,12 @@ jobs:
       - name: Offline execution and scanner parity tests
         run: php tests/backtesting_engine_test.php
       - name: JavaScript syntax
-        run: node --check site/backtesting/app.js
+        run: |
+          node --check site/backtesting/app.js
+          node --check site/backtesting/research.js
+      - name: Portfolio and validation tests
+        run: node tests/backtesting_research_test.cjs --compare-php
+      - name: Offline browser checks with synthetic API responses
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 tests/backtesting_ui_test.py

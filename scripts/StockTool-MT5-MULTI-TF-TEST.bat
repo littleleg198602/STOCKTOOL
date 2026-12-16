@@ -35,7 +35,7 @@ if errorlevel 1 goto cleanup_failed
 echo.
 echo KROK 2/2: Cteni dat z beziciho MetaTraderu 5.
 echo TEST: 10 akcii, vsechny 4 casove ramce. Bez trvaleho behu.
-py -3 "%PYFILE%" --once --universe stocks --max-symbols 10 --timeframes H1,H4,D1,W1 --initial-bars 120
+py -3 "%PYFILE%" --once --universe stocks --max-symbols 10 --timeframes H1,H4,D1,W1 --initial-bars 120 --d1-bars 120
 if errorlevel 1 goto cleanup_failed
 del /q "%PYFILE%" >nul 2>&1
 echo.

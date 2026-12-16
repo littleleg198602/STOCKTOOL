@@ -7,8 +7,9 @@
   <meta name="description" content="StockTool Backtesting Engine – historické testy BUY, SHORT a Market Pressure z uložených denních svíček MT5.">
   <title>Backtesting Engine | StockTool.eu</title>
   <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
-  <link rel="stylesheet" href="./styles.css?v=bt1">
-  <script defer src="./app.js?v=bt1"></script>
+  <link rel="stylesheet" href="./styles.css?v=bt20">
+  <script defer src="./research.js?v=bt20"></script>
+  <script defer src="./app.js?v=bt20"></script>
 </head>
 <body>
   <a class="skip-link" href="#backtest">Přejít na Backtesting Engine</a>
@@ -21,7 +22,7 @@
       </a>
       <div class="header-right">
         <span class="section-breadcrumb">/ STRATEGY LAB</span>
-        <span class="beta-badge">BACKTEST BETA 0.1</span>
+        <span class="beta-badge">BACKTEST 2.0</span>
         <a class="back nav-extra" href="../buy-scanner/">BUY</a>
         <a class="back nav-extra" href="../short-scanner/">SHORT</a>
         <a class="back nav-extra" href="../market-pressure/">PRESSURE</a>
@@ -41,7 +42,7 @@
     </section>
     <section class="notice">
       <span class="notice-icon">i</span>
-      <p><strong>Výzkumný backtest, nikoliv obchodní simulátor účtu.</strong> Výsledky používají uložené OHLCV svíčky aktuálně dostupných titulů (riziko survivorship bias). Neobsahují dividendy, úpravy corporate actions, skutečný intradenní spread, financování SHORT pozic, borrow fee, margin ani market impact. Křivka vývoje je pouze syntetická posloupnost realizovaných obchodů – <strong>není to výkonnost obchodovatelného portfolia</strong>.</p>
+      <p><strong>Výzkumná simulace bez obchodních příkazů.</strong> Výsledky používají uložené OHLCV svíčky aktuálně dostupných titulů (riziko survivorship bias). Neobsahují dividendy, úpravy corporate actions, skutečný intradenní spread, financování SHORT pozic, borrow fee, margin ani market impact. Odděleně sleduj průměr na obchod a denní hodnotu modelového účtu.</p>
     </section>
 
     <section class="panel engine-controls" aria-label="Nastavení backtestu">
@@ -60,13 +61,15 @@
         <div class="control-box">
           <label for="strategy">Analytická strategie</label>
           <select id="strategy">
-            <option value="ALL">Všechny čtyři – porovnání</option>
+            <option value="PANIC_LONG">PANIC · nákup po panice</option>
+            <option value="EXHAUSTION_LONG">EXHAUSTION · nákup po vyčerpání</option>
+            <option value="ALL">Všech šest strategií</option>
             <option value="BUY">BUY Scanner – LONG</option>
             <option value="SHORT">SHORT Scanner – SHORT</option>
             <option value="PRESSURE_REVERSAL">Market Pressure – obrat (LONG)</option>
             <option value="PRESSURE_CONTINUATION">Market Pressure – pokračování (SHORT)</option>
           </select>
-          <small>Originální pravidla aktuálních skenerů, žádný jiný algoritmus.</small>
+          <small>PANIC a EXHAUSTION testují příznaky samostatně. Pro párový test PANIC vyber pokračování SHORT.</small>
         </div>
         <fieldset class="control-box horizon-box">
           <legend>Doba držení (obchodní D1 svíčky)</legend>
@@ -75,7 +78,7 @@
             <label><input type="checkbox" name="horizon" value="5" checked> 5 D</label>
             <label><input type="checkbox" name="horizon" value="10" checked> 10 D</label>
             <label><input type="checkbox" name="horizon" value="20" checked> 20 D</label>
-            <label><input type="checkbox" name="horizon" value="60"> 60 D</label>
+            <label><input type="checkbox" name="horizon" value="60" checked> 60 D</label>
           </div>
           <small>Po signálu vstup na následujícím open; výstup na open po N dalších D1.</small>
         </fieldset>
@@ -87,6 +90,30 @@
             <label>Slippage / strana <input id="slippage" type="number" min="0" max="99" step="0.1" value="2" inputmode="decimal"></label>
           </div>
           <small>100 bps = 1 %. Komise i slippage oběma směry, polovinu spreadu platíme při každém obchodu.</small>
+        </div>
+      </div>
+      <div class="configuration simulation">
+        <div class="control-box"><span class="form-title">Modelový účet</span>
+          <div class="cost-grid">
+            <label>Kapitál<input id="capital" type="number" value="100000" min="1" max="1000000000"></label>
+            <label>Max. pozic<input id="slots" type="number" min="1" max="500" step="1" value="10"></label>
+            <label>% na pozici<input id="weight" type="number" min="0.01" max="100" step="0.01" value="10"></label>
+          </div><small>Bez páky. Limit pozice se počítá z hodnoty účtu při otevření dne.</small>
+        </div>
+        <div class="control-box"><span class="form-title">Období a režim při signálu</span>
+          <div class="cost-grid double">
+            <label>Od včetně<input type="date" id="start-date"></label>
+            <label>Do včetně<input type="date" id="end-date"></label>
+            <label>Režim<select id="regime"><option value="all">Všechny</option><option value="bull">Růst</option><option value="flat">Do strany</option><option value="bear">Pokles</option></select></label>
+            <label>Podle indexu<select id="regime-index"><option value="sp">S&amp;P 500</option><option value="nas">Nasdaq-100</option></select></label>
+          </div>
+        </div>
+        <div class="control-box"><span class="form-title">Indexy z Market Data Manageru</span>
+          <div class="cost-grid">
+            <label>S&amp;P 500<input id="sp" value="US500" maxlength="30"></label>
+            <label>Nasdaq-100<input id="nas" value="NAS100" maxlength="30"></label>
+            <label>Posun hodin<input id="offset" type="number" min="-23" max="23" value="0"></label>
+          </div><small>Uprav symboly podle MT5. Posun se přičte jen k časům indexů před přiřazením k datu UTC. Ověř hodiny obou brokerů.</small>
         </div>
       </div>
       <div class="engine-actions">
@@ -129,6 +156,38 @@
       <p id="summary-note" class="summary-note">* Max DD je z uměle sestavené křivky podle data uzavření. Nezahrnuje otevřené pozice ani skutečný kapitál.</p>
     </section>
 
+    <section id="research" class="panel results-panel lower-panel" hidden>
+      <div class="results-head"><div><div class="micro-title">PORTFOLIO / DENNÍ OCENĚNÍ</div><h2 id="portfolio-title"></h2></div>
+        <button class="btn btn-outline" type="button" id="daily-csv">↓ Denní CSV</button></div>
+      <div class="mini-metrics">
+        <div><span>Hodnota účtu</span><strong id="balance"></strong></div>
+        <div><span>Výnos účtu</span><strong id="return"></strong></div>
+        <div><span>Největší propad</span><strong id="drawdown"></strong></div>
+        <div><span>Výnos při 2× nákladech</span><strong id="stress"></strong></div>
+      </div>
+      <div class="equity-chart"><canvas id="account-chart" role="img" aria-label="Denní hodnota portfolia, počátek 100"></canvas></div>
+      <p class="summary-note" id="positions"></p>
+      <details><summary>Jak se počítá účet</summary>
+        <p>Graf začíná na 100. Pozice se denně oceňují závěrečnou cenou. Při výpadku zůstává poslední známá cena. Na konci se otevřené pozice nuceně neprodávají. Započtena je u nich jen vstupní část nákladů.</p>
+        <p>Výstupy mají přednost. Současné vstupy se řadí abecedně, zbytek volných prostředků může pokrýt část pozice. Rezervujeme celou vstupní hodnotu i pro short. Další vstup do stejné akcie je možný nejdříve příští den. Model používá zlomkové kusy ve společné měně bez úroků a přepočtu kurzů.</p>
+      </details>
+      <h3>Srovnání uzavřených obchodů s trhem</h3>
+      <div class="table-scroll"><table><thead><tr><th>Index LONG</th><th>Spárováno</th><th>Chybí</th><th>Strategie netto</th><th>Index hrubý</th><th>Rozdíl v p. b.</th></tr></thead><tbody id="comparison"></tbody></table></div>
+      <p class="summary-note" id="index-note"></p>
+      <div id="paired" hidden>
+        <h3>PANIC · nákup a short na stejných obchodech</h3>
+        <div class="table-scroll"><table><thead><tr><th>Horizont</th><th>Párů</th><th>Dní vstupu</th><th>SHORT netto</th><th>LONG netto</th><th>Medián LONG</th><th>PF LONG</th></tr></thead><tbody id="pair-table"></tbody></table></div>
+        <p class="summary-note">Pouze přijaté signály PANIC původní strategie pokračování SHORT. Samostatný PANIC LONG vyhodnocuje paniku i při jiné hlavní formaci a má vlastní pravidlo pro překryvy.</p>
+      </div>
+      <h3>Režim trhu a citlivost na jednotlivé obchody</h3>
+      <p class="summary-note" id="regimes"></p><p class="summary-note" id="sensitivity"></p>
+      <h3>Walk-forward · volba horizontu na starších datech</h3>
+      <div class="table-scroll"><table><thead><tr><th>Testované období</th><th>Vybráno</th><th>Trénink N</th><th>Průměr</th><th>Test N</th><th>Test netto</th></tr></thead><tbody id="folds"></tbody></table></div>
+      <p id="validation" class="risk-warning"></p>
+      <p class="summary-note">Prvních 60 % dnů slouží k výběru horizontu s nejvyšším průměrem z dokončených obchodů dané strategie (min. 30 obchodů a 10 různých dnů vstupu). Čtyřikrát se testuje dalších 10 % a trénink se rozšíří. Od signálu po výstup se obchod musí vejít do testovacího úseku. Opakovaná volba filtrů podle výsledků může výhodu nadhodnotit.</p>
+      <h3>Monte Carlo · 500 simulací portfolia</h3>
+      <p class="summary-note" id="monte"></p>
+    </section>
     <section class="workspace">
       <div class="panel graph-panel">
         <div class="results-head">
@@ -195,7 +254,7 @@
     </section>
 
     <section class="panel rules">
-      <div class="micro-title">METODIKA / V0.1</div><h2>Kontrolovatelný model bez look-ahead</h2>
+      <div class="micro-title">METODIKA / V2.0</div><h2>Kontrolovatelný model bez look-ahead</h2>
       <div class="rules-grid">
         <div><span class="rule-dot"></span><strong>Signál při close</strong><p>Analytické pravidlo vidí jen tehdy uzavřené svíčky, nikoli další budoucí pohyb.</p></div>
         <div><span class="rule-dot"></span><strong>Vstup další open</strong><p>Žádné nereálné naplnění za cenu, kterou signalizovala právě uzavřená svíčka.</p></div>

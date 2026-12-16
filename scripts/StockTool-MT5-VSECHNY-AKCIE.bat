@@ -36,7 +36,7 @@ py -3 "%PYFILE%" --check-api
 if errorlevel 1 goto cleanup_failed
 echo.
 echo KROK 2/2 - Synchronizace akcii z MT5...
-echo Prvni pruchod stahne az 300 uzavrenych D1 svicek na akcii.
+echo Prvni pruchod stahne az 2500 uzavrenych D1 svicek na akcii.
 echo Dalsi aktualizace probiha automaticky pri bezicim MT5.
 echo Bezpecne ukonceni: Ctrl+C
 echo.

@@ -105,7 +105,7 @@ bt_assert(bt_signal($known,'SYNTH','PRESSURE_CONTINUATION')===
     'Pressure continuation backtest uses canonical watch-down signal');
 
 $run=bt_analyze_dataset($fixture,BT_STRATEGIES,[1,5,10,20,60],$paid,time());
-bt_assert(count($run['groups'])===20,'All 4 strategies x 5 horizons supported');
+bt_assert(count($run['groups'])===30,'All 6 strategies x 5 horizons supported');
 $tradeCount=0;
 foreach($run['groups'] as $g) {
     bt_assert($g['status']==='ok','Sufficient historical bars for '.$g['strategy'].'/'.$g['horizon']);
@@ -124,4 +124,37 @@ foreach($run['groups'] as $g) {
 }
 bt_assert($tradeCount>0,'Synthetic trends generated at least one canonical completed trade');
 
+$crash = bt_fixture(320, -0.07);
+foreach ([90, 160, 215, 260, 302] as $idx) {
+    $crash['bars'][$idx]['c'] *= .89;
+    $crash['bars'][$idx]['l'] = $crash['bars'][$idx]['c'] - .05;
+}
+foreach ([$fixture, $crash] as $sample) {
+    $compressed = bt_series($sample, BT_STRATEGIES, time());
+    foreach (BT_STRATEGIES as $strategy) {
+        $expected = [];
+        for ($i=bt_min_history($strategy)-1; $i<count($sample['bars']); $i++) {
+            $setup = bt_signal(array_slice($sample['bars'],0,$i+1),'SYNTH',$strategy);
+            if ($setup !== null) $expected[] = [$i,$setup];
+        }
+        bt_assert($expected === $compressed['signals'][$strategy], "Compact stream matches full scanner: $strategy");
+    }
+}
+bt_assert(count($compressed['signals']['PANIC_LONG'])>0, 'Independent panic flag included');
+$shortRun=bt_analyze_dataset(bt_fixture(200),['BUY'],[5,60],$paid,time());
+bt_assert(array_column($shortRun['groups'],'horizon')===[5,60], 'Missing history recorded for each horizon');
+$pair=bt_trade($prices,0,'SYNTH','PRESSURE_CONTINUATION','PANIC',2,$paid);
+bt_assert($pair['panic_long_net_pct']===$buyPaid['net_pct'], 'Paired LONG fills include both costs');
 echo PHP_EOL.'BACKTESTING ENGINE offline regression tests passed.'.PHP_EOL;
+// Optional CLI bridge for cross-checking the browser against the PHP reference.
+if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === '--compare-browser') {
+    $cases = [];
+    foreach ([$fixture, $crash] as $input) {
+        $cases[] = [
+            'row' => bt_series($input, BT_STRATEGIES, time()),
+            'costs' => $paid,
+            'groups' => bt_analyze_dataset($input, BT_STRATEGIES, BT_HORIZONS, $paid, time())['groups']
+        ];
+    }
+    echo json_encode($cases, JSON_THROW_ON_ERROR).PHP_EOL;
+}

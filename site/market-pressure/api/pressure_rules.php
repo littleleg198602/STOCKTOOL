@@ -180,6 +180,40 @@ function mp_analyze(array $dataset, int $now): array {
             $prevForced = $prevForced || $earlier['forced'];
         }
     }
+    mp_classify($bars, $n, $features, $prevPanic, $base);
+    $reversal = $base['reversal'];
+    $exhaustion = $base['exhaustion'];
+    $base['primary']=$base['setup'];
+    $base['reasons'][]='Změna za 1 / 5 / 20 D1: ' .
+        number_format($features['ret1'],1,'.','') . ' / ' .
+        number_format($features['ret5'],1,'.','') . ' / ' .
+        number_format($features['ret20'],1,'.','') . ' %.';
+    $base['reasons'][]='Rozpětí poslední svíčky / předchozí ATR14: ' .
+        number_format($features['range_atr'],2,'.','') . '×; uzavření v ' .
+        number_format($features['clv']*100,0,'.','') . ' % jejího rozpětí.';
+    $base['reasons'][]='Transparentní počet tlakových bodů: ' .
+        $features['points'] . '/9; není to pravděpodobnost ani predikce výnosu.';
+
+    if ($features['tick_ratio'] !== null) {
+        $base['reasons'][]='Tick volume poslední D1 / průměr předchozích 20 D1: ' .
+            number_format($features['tick_ratio'],2,'.','') . '×.';
+        if ($features['tick_ratio']>=1.5)
+            $base['reasons'][]='Zvýšená tick aktivita podporuje pozorování výprodeje; není to objem obchodů na burze.';
+    } else {
+        $base['warnings'][]='Tick volume pro poslední den chybí nebo je nulové. Potvrzení zvýšené aktivity není možné.';
+    }
+    if ($reversal || $exhaustion) {
+        $base['warnings'][]='Možný obrat po výprodeji je hypotéza. Cena může znovu klesat, nejde o BUY pokyn.';
+    }
+    if ($features['panic'] || $features['forced']) {
+        $base['warnings'][]='Silný pokles nemusí být koncem výprodeje; bez dalších dat nejde určit jeho příčinu.';
+    }
+    if ($prevPanic !== null)
+        $base['reasons'][]='Předchozí epizoda výprodejového tlaku: před ' . $prevPanic . ' dokončenými svíčkami.';
+    return $base;
+}
+
+function mp_classify(array $bars, int $n, array $features, ?int $prevPanic, array &$base): void {
     $prev = $bars[$n-2];
     $b = $bars[$n-1];
     $reversal = $prevPanic !== null && $b['c'] > $b['o'] &&
@@ -220,32 +254,4 @@ function mp_analyze(array $dataset, int $now): array {
     } else {
         $base['reasons'][]='Nezjištěna dostatečně neobvyklá výprodejová aktivita podle pravidel v0.1.';
     }
-    $base['primary']=$base['setup'];
-    $base['reasons'][]='Změna za 1 / 5 / 20 D1: ' .
-        number_format($features['ret1'],1,'.','') . ' / ' .
-        number_format($features['ret5'],1,'.','') . ' / ' .
-        number_format($features['ret20'],1,'.','') . ' %.';
-    $base['reasons'][]='Rozpětí poslední svíčky / předchozí ATR14: ' .
-        number_format($features['range_atr'],2,'.','') . '×; uzavření v ' .
-        number_format($features['clv']*100,0,'.','') . ' % jejího rozpětí.';
-    $base['reasons'][]='Transparentní počet tlakových bodů: ' .
-        $features['points'] . '/9; není to pravděpodobnost ani predikce výnosu.';
-
-    if ($features['tick_ratio'] !== null) {
-        $base['reasons'][]='Tick volume poslední D1 / průměr předchozích 20 D1: ' .
-            number_format($features['tick_ratio'],2,'.','') . '×.';
-        if ($features['tick_ratio']>=1.5)
-            $base['reasons'][]='Zvýšená tick aktivita podporuje pozorování výprodeje; není to objem obchodů na burze.';
-    } else {
-        $base['warnings'][]='Tick volume pro poslední den chybí nebo je nulové. Potvrzení zvýšené aktivity není možné.';
-    }
-    if ($reversal || $exhaustion) {
-        $base['warnings'][]='Možný obrat po výprodeji je hypotéza. Cena může znovu klesat, nejde o BUY pokyn.';
-    }
-    if ($features['panic'] || $features['forced']) {
-        $base['warnings'][]='Silný pokles nemusí být koncem výprodeje; bez dalších dat nejde určit jeho příčinu.';
-    }
-    if ($prevPanic !== null)
-        $base['reasons'][]='Předchozí epizoda výprodejového tlaku: před ' . $prevPanic . ' dokončenými svíčkami.';
-    return $base;
 }

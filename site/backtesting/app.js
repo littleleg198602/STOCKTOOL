@@ -1,12 +1,16 @@
 "use strict";
 /**
- * StockTool Backtesting Engine v0.1
+ * StockTool Backtesting Engine v2.0
  * Live canonical scanner rules executed on server, batched across MT5 D1 files.
  * Credentials only as a one-time login header; no localStorage/sessionStorage.
  */
 (() => {
   const $=id=>document.getElementById(id);
+  const R=window.StockResearch;
+  let research=null,account=null,snapshot="";
   const STRATEGIES={
+    PANIC_LONG:"PANIC · LONG",
+    EXHAUSTION_LONG:"EXHAUSTION · LONG",
     BUY:"BUY Scanner · LONG",
     SHORT:"SHORT Scanner · SHORT",
     PRESSURE_REVERSAL:"Market Pressure · obrat LONG",
@@ -41,7 +45,7 @@
   function showSignedIn(value){
     signedIn=value;
     $("login-controls").hidden=value;
-    $("logout-button").disabled=!value;
+    $("logout-button").disabled=!value||running;
   }
   async function restoreLogin(){
     try{
@@ -49,6 +53,7 @@
         method:"GET",cache:"no-store",credentials:"same-origin"
       });
       const data=await r.json();
+      if(running||signedIn)return;
       if(r.ok&&data.ok&&data.authenticated){
         showSignedIn(true);
         status("Přihlášeno automaticky. Backtest můžeš spustit.");
@@ -57,6 +62,7 @@
         status("Při prvním použití zadej stávající API klíč. Příště si tě StockTool zapamatuje.");
       }
     }catch(e){
+      if(running||signedIn)return;
       showSignedIn(false);status("Nelze ověřit přihlášení: "+e.message,true);
     }
   }
@@ -87,6 +93,7 @@
         showSignedIn(false);
         throw Error("Přihlášení vypršelo; zadej svůj klíč znovu.");
       }
+      if(r.status===409)throw Error("Historie se změnila. Po synchronizaci spusť nový test.");
       throw Error("Backtesting API HTTP "+r.status+" ("+String(data.error||"neznámá chyba")+").");
     }
     return data;
@@ -105,10 +112,49 @@
         throw Error("Hodnota "+id+" musí být mezi 0 a 99 bps.");
       values[id]=Math.round(v*100)/100;
     }
-    return {strategy,horizons,costs:values};
+    for(const input of document.querySelectorAll(".simulation input")){
+      if(!input.checkValidity()||(!input.value.trim()&&input.type!=="date"))
+        throw Error("Zkontroluj nastavení účtu, období a symboly indexů.");
+    }
+    const from=$("start-date").valueAsNumber/1000||0,to=$("end-date").valueAsNumber/1000||Infinity;
+    if(from>to)throw Error("Začátek testu musí předcházet konci.");
+    const indices={sp:$("sp").value.trim().toUpperCase(),nas:$("nas").value.trim().toUpperCase()};
+    if(indices.sp===indices.nas)throw Error("Vyber dva různé indexy.");
+    return {strategy,horizons,costs:values,indices,from,to,regime:$("regime").value,
+      regimeIndex:$("regime-index").value,offset:Number($("offset").value),
+      capital:Number($("capital").value),slots:Number($("slots").value),weight:Number($("weight").value)};
+  }
+  async function loadMarkets(options,signal){
+    const markets={};
+    for(const [key,symbol] of Object.entries(options.indices)){
+      const params=new URLSearchParams({symbol,timeframe:"D1",limit:"5000"});
+      try{
+        const data=await apiGet("../market-data/api/candles.php?"+params,signal);
+        if(data.symbol!==symbol||data.timeframe!=="D1"||data.dataset!=="market"||!data.bars?.length)
+          throw Error("Neodpovídající historie D1");
+        markets[key]=R.indexSeries(data.bars,options.offset);
+      }catch(e){
+        if(!signedIn||signal.aborted)throw e;
+        issues.markets.push(symbol+" – "+e.message);
+        if(key===options.regimeIndex&&options.regime!=="all")
+          throw Error("Chybí index pro filtr režimu "+symbol+". "+e.message);
+      }
+    }
+    return markets;
+  }
+  function clearResults(){
+    completed=false;rows=[];groups=[];currentKey="";research=null;account=null;snapshot="";
+    $("research").hidden=true;
+    for(const id of ["export-report","export-csv","copy-tickers","daily-csv"])$(id).disabled=true;
+    $("summary-body").replaceChildren();
+    $("summary-note").textContent="Výsledky se zobrazí po ověření všech dávek.";
+    $("stat-symbols").textContent="—";
+    $("coverage-note").textContent="Bez výsledků";
+    populateSelectors();showGroup();
+    $("risk-warning").textContent="Spusť test se zvoleným nastavením.";
   }
   function setProgress(done,total){
-    const pct=total<=0?(completed?100:0):Math.min(100,Math.round(done/total*100));
+    const pct=completed?100:total<=0?0:Math.min(99,Math.round(done/total*100));
     $("progress-bar").style.width=pct+"%";
     $("progress-number").textContent=pct+" %";
     $("progress-label").textContent=running?
@@ -123,20 +169,24 @@
     $("logout-button").disabled=!signedIn||value;
     for(const id of ["strategy","commission","spread","slippage"])
       $(id).disabled=value;
-    for(const checkbox of document.querySelectorAll("input[name=horizon]"))
+    for(const checkbox of document.querySelectorAll("input[name=horizon],.simulation input,.simulation select"))
       checkbox.disabled=value;
   }
   async function start(){
     if(running)return;
-    try{scanOptions=readInputs();}
+    let options;
+    try{options=readInputs();}
     catch(e){return toast(e.message,true);}
     if(location.protocol!=="https:")return toast("Backtest vyžaduje HTTPS.",true);
     if(!signedIn){
+      setRunning(true);
+      $("stop-button").disabled=true;
       try{await loginOnce();}
-      catch(e){status(e.message,true);return toast(e.message,true);}
+      catch(e){setRunning(false);status(e.message,true);return toast(e.message,true);}
     }
-    cancelRequested=false;completed=false;rows=[];groups=[];currentKey="";
-    issues={read:0,bad:0,short:0,stale:0};
+    scanOptions=options;
+    cancelRequested=false;clearResults();
+    issues={read:0,bad:0,stale:0,markets:[]};
     costs=scanOptions.costs;
     pages={symbols:0,trades:0};
     aborter=new AbortController();
@@ -152,7 +202,7 @@
     setProgress(0,1);
     try{
       const params=new URLSearchParams({
-        strategy:scanOptions.strategy,
+        format:"series",strategy:scanOptions.strategy,
         horizons:scanOptions.horizons.join(","),
         commission:String(costs.commission),spread:String(costs.spread),
         slippage:String(costs.slippage)
@@ -163,6 +213,12 @@
         params.set("offset",String(offset));
         params.set("limit",String(batchSize));
         const batch=await apiGet("./api/run.php?"+params.toString(),aborter.signal);
+        if(!snapshot)snapshot=batch.snapshot;
+        if(batch.version!=="backtesting-v2.0"||!snapshot||snapshot!==batch.snapshot||
+           batch.offset!==offset||(offset>0&&batch.total!==total)||!Number.isInteger(batch.total)||
+           !Number.isInteger(batch.scanned)||batch.scanned!==batch.rows?.length+batch.read_errors)
+          throw Error("Nesouhlasí verze nebo rozsah načtené dávky.");
+        params.set("snapshot",snapshot);
         const advance=Number(batch.scanned)||0;
         total=Math.max(0,Number(batch.total)||0);
         if(offset<total&&advance===0)throw Error("Server nepostupuje ve zpracování dávky.");
@@ -172,30 +228,37 @@
         for(const row of batch.rows){
           if(row.status==="bad_data")issues.bad++;
           if(row.stale)issues.stale++;
-          for(const g of row.groups||[])if(g.status==="too_short")issues.short++;
         }
         offset+=advance;
         setProgress(offset,total);
         $("run-status").textContent="Zpracováno "+fmt(offset)+" / "+fmt(total)+" D1 datasetů";
       }while(offset<total);
+      $("run-status").textContent="Ověřuji historii a načítám indexy…";
+      const markets=await loadMarkets(scanOptions,aborter.signal);
+      params.set("offset",String(total));
+      const end=await apiGet("./api/run.php?"+params,aborter.signal);
+      if(end.version!=="backtesting-v2.0"||end.snapshot!==snapshot||end.total!==offset||end.offset!==total||end.scanned!==0)
+        throw Error("Historie se během výpočtu změnila.");
+      research=R.context(rows,scanOptions,markets);
       completed=true;
-      rebuildGroups(true);
+      rebuildGroups();
       $("run-status").textContent="Dokončeno: "+fmt(offset)+" datasetů"+
         (issues.read?" · nečitelné "+issues.read:"")+
         (issues.bad?" · vadná historie "+issues.bad:"")+
-        (issues.short?" · nedostatek historie "+issues.short:"");
+        (issues.stale?" · starší než 10 dní "+issues.stale:"");
       $("export-report").disabled=false;
       $("export-csv").disabled=false;
       $("copy-tickers").disabled=false;
       toast("Backtest dokončen. Výsledky, modelované náklady a jednotlivé obchody jsou připravené.");
     }catch(e){
-      rebuildGroups(false);
+      const processed=offset;
+      clearResults();
       if(e.name==="AbortError"||cancelRequested){
         cancelRequested=true;
-        $("run-status").textContent="ZASTAVENO: výsledky pouze částečné – "+rows.length+" datasetů.";
-        toast("Výpočet zastaven; výsledky jsou jen částečné.",true);
+        $("run-status").textContent="ZASTAVENO: zpracováno "+processed+" datasetů.";
+        toast("Výpočet zastaven. Částečné výsledky byly zahozeny.",true);
       }else{
-        $("run-status").textContent="CHYBA: "+e.message+" · data jsou pouze částečná.";
+        $("run-status").textContent="CHYBA: "+e.message+" · test nebyl dokončen.";
         toast(e.message,true);
       }
     }finally{
@@ -228,7 +291,7 @@
     // by exit cohort (there is no invested-capital or margin model).
     const exitDay=new Map();
     for(const t of trades){
-      const key=Number(t.exit_time);
+      const key=R.day(t.exit_time);
       const list=exitDay.get(key)||[];
       list.push(Number(t.net_pct));exitDay.set(key,list);
     }
@@ -250,48 +313,16 @@
       symbols:new Set(trades.map(t=>t.symbol)).size
     };
   }
-  function rebuildGroups(markComplete){
-    const map=new Map();
-    for(const symbolResult of rows){
-      for(const raw of symbolResult.groups||[]){
-        const key=raw.strategy+"|"+raw.horizon;
-        if(!map.has(key))map.set(key,{strategy:raw.strategy,horizon:Number(raw.horizon),
-          trades:[],seen:0,unclosed:0,overlap:0,tooShort:0,required:0});
-        const g=map.get(key);
-        if(raw.status==="too_short") {
-          g.tooShort++;
-          g.required=Math.max(g.required,Number(raw.required)||0);
-          continue;
-        }
-        if(raw.status!=="ok")continue;
-        g.trades.push(...(raw.trades||[]));
-        g.seen+=Number(raw.signals_seen||0);
-        g.unclosed+=Number(raw.unclosed||0);
-        g.overlap+=Number(raw.overlap_skipped||0);
-      }
-    }
-    // Show all selected combinations, including those with zero completed trades.
-    const available=scanOptions.strategy==="ALL"?ORDER:[scanOptions.strategy];
-    groups=[];
-    for(const strategy of available){
-      for(const horizon of scanOptions.horizons||[]){
-        const key=strategy+"|"+horizon;
-        const g=map.get(key)||{strategy,horizon,trades:[],seen:0,unclosed:0,overlap:0,tooShort:0,required:0};
+  function rebuildGroups(){
+    for(const strategy of scanOptions.strategy==="ALL"?ORDER:[scanOptions.strategy]){
+      for(const horizon of scanOptions.horizons){
+        const g=R.sample(research,strategy,horizon);
         g.stats=metric(g.trades);
         groups.push(g);
       }
     }
-    if(!currentKey&&groups.length)currentKey=groupKey(groups[0]);
-    renderSummary();
-    populateSelectors();
-    if(markComplete){
-      $("stat-symbols").textContent=fmt(rows.length);
-      $("coverage-note").textContent="Vadná historie: "+issues.bad+" · krátká: "+issues.short;
-    }else{
-      $("stat-symbols").textContent=fmt(rows.length);
-      $("coverage-note").textContent="POUZE ČÁSTEČNÁ DATA";
-    }
-    showGroup();
+    currentKey=groupKey(groups[0]);
+    renderSummary();populateSelectors();showGroup();
   }
   function groupKey(g){return g.strategy+"|"+g.horizon;}
   function selectedGroup(){
@@ -379,11 +410,106 @@
       :count<30
       ?"Pozor: jen "+count+" uzavřených obchodů. Tento vzorek je příliš malý pro spolehlivé závěry."
       :"Vypočteno "+count+" uzavřených obchodů. Survivorship bias, modelované náklady a překryvy stále omezují spolehlivost.";
+    if(completed&&g){
+      $("stat-symbols").textContent=fmt(research.universe.length-g.tooShort);
+      $("coverage-note").textContent="Krátká "+g.tooShort+" · vadná "+issues.bad+" · nečitelná "+issues.read+" · starší 10 dnů "+issues.stale;
+      renderResearch(g);
+    }
     drawCurve(m.curve);
     renderSymbols();renderTrades();
   }
-  function drawCurve(curve){
-    const canvas=$("equity-chart"),ctx=canvas.getContext("2d");
+  function drawAccount(){
+    if(account&&!$("research").hidden)drawCurve([{value:100},...account.curve],true);
+  }
+  function exportDaily(){
+    if(!completed||!account)return;
+    const g=selectedGroup();
+    const lines=["date;equity;daily_pct;positions;drawdown_pct"];
+    let peak=scanOptions.capital;
+    account.curve.forEach((v,i)=>{
+      peak=Math.max(peak,v.equity);
+      lines.push([dt(v.t),v.equity.toFixed(5),(account.returns[i]*100).toFixed(6),
+        v.positions,((1-v.equity/peak)*100).toFixed(5)].join(";"));
+    });
+    makeDownload(lines.join("\r\n"),"StockTool_"+g.strategy+"_"+g.horizon+"D_equity.csv","text/csv;charset=utf-8");
+  }
+  function renderResearch(g){
+    const percent=x=>fmt(x,"%");
+    const o=scanOptions;
+    const p=account=R.portfolio(research,g.strategy,g.horizon);
+    const stress=R.portfolio(research,g.strategy,g.horizon,2);
+    const mc=p.bankrupt?null:R.bootstrap(p.returns);
+    const stats=R.describe(g.trades,research.index);
+    $("research").hidden=false;
+    $("daily-csv").disabled=false;
+    $("portfolio-title").textContent=STRATEGIES[g.strategy]+" · "+g.horizon+" D1";
+    $("balance").textContent=fmt(p.equity);
+    $("return").textContent=percent(p.pct);
+    $("return").className=colorFor(p.pct);
+    $("drawdown").textContent=percent(p.drawdown);
+    $("stress").textContent=percent(stress.pct);
+    $("stress").className=colorFor(stress.pct);
+    $("positions").textContent=(p.bankrupt?"Účet vyčerpán, simulace zastavena. ":"")+
+      "Počáteční kapitál "+fmt(o.capital)+" · uzavřeno "+fmt(p.closed)+" · stále otevřeno "+p.open+
+      " · limit účtu vynechal "+fmt(p.skipped)+" · překryvy "+fmt(p.overlap)+
+      " · ocenění starší cenou "+fmt(p.staleMarks)+" · propad při dvojnásobných nákladech "+percent(stress.drawdown);
+    drawAccount();
+    $("comparison").replaceChildren();
+    for(const [key,name] of [["sp","S&P 500"],["nas","Nasdaq-100"]]){
+      const b=R.compare(g.trades,research.markets[key]),tr=document.createElement("tr");
+      setCell(tr,name+" · "+o.indices[key]);
+      setCell(tr,fmt(b.count));setCell(tr,fmt(g.trades.length-b.count));
+      setCell(tr,percent(b.own));setCell(tr,percent(b.reference));
+      setCell(tr,fmt(b.excess),colorFor(b.excess));
+      $("comparison").append(tr);
+    }
+    const regimeDays=research.dates.filter(t=>research.index?.has(t)&&research.index.get(t).regime!=="unknown").length;
+    $("index-note").textContent="Průměr na obchod s totožným datem vstupu a výstupu (open → open). Index je vždy LONG bez nákladů. Časy otevření se mohou lišit. "+
+      issues.markets.join(" · ");
+    const paired=groups.filter(x=>x.strategy==="PRESSURE_CONTINUATION");
+    $("paired").hidden=!paired.length;
+    $("pair-table").replaceChildren();
+    for(const group of paired){
+      const trades=group.trades.filter(t=>t.panic_long_net_pct!=null);
+      const short=metric(trades);
+      const long=metric(trades.map(t=>({...t,net_pct:t.panic_long_net_pct})));
+      const tr=document.createElement("tr");
+      setCell(tr,fmt(group.horizon," D1"));setCell(tr,fmt(short.count));
+      setCell(tr,fmt(new Set(trades.map(t=>R.day(t.entry_time))).size));
+      setCell(tr,percent(short.avg),colorFor(short.avg));setCell(tr,percent(long.avg),colorFor(long.avg));
+      setCell(tr,percent(long.median));setCell(tr,fmt(long.pf,"×"));
+      $("pair-table").append(tr);
+    }
+    const names={bull:"Růst",flat:"Do strany",bear:"Pokles",unknown:"Bez historie"};
+    $("regimes").textContent=o.indices[o.regimeIndex]+" · pokrytí režimu "+fmt(regimeDays)+" / "+fmt(research.dates.length)+" dnů · závěr indexu vůči SMA200 v den signálu, pásmo ±2 % · "+
+      stats.regimes.map(r=>names[r.name]+" "+percent(r.avg)+" ("+fmt(r.count)+")").join("  /  ");
+    $("sensitivity").textContent="Různých dní vstupu "+fmt(stats.days)+" · průměr při stejné váze každého dne vstupu "+
+      percent(stats.dayMean)+" · průměr po vyřazení pěti nejlepších obchodů "+percent(stats.trimmed)+".";
+    const folds=R.walkForward(groups.filter(x=>x.strategy===g.strategy),research.dates);
+    $("folds").replaceChildren();
+    for(const f of folds){
+      const tr=document.createElement("tr");
+      setCell(tr,dt(f.start)+" – "+dt(f.end));setCell(tr,fmt(f.horizon," D1"));
+      setCell(tr,fmt(f.trainCount));setCell(tr,percent(f.train));
+      setCell(tr,fmt(f.count));setCell(tr,percent(f.avg),colorFor(f.avg));
+      $("folds").append(tr);
+    }
+    const tested=folds.filter(f=>f.count),n=tested.reduce((sum,f)=>sum+f.count,0);
+    const warnings=[];
+    if(!folds.length)warnings.push("Potřeba alespoň 100 obchodních dní.");
+    else if(tested.length<4)warnings.push("Některá období nemají dost dat nebo dokončené obchody.");
+    if(n<30||stats.days<10)warnings.push("Malý vzorek.");
+    if(stats.trimmed!=null&&stats.trimmed<=0&&g.stats.avg>0)warnings.push("Kladný výsledek závisí na pěti nejlepších obchodech.");
+    if(tested.some(f=>f.train>0&&f.avg<=0))warnings.push("V části období se zisk z tréninku nepotvrdil.");
+    $("validation").textContent="Test mimo trénink · "+fmt(n)+" obchodů · průměr "+
+      percent(n?tested.reduce((sum,f)=>sum+f.count*f.avg,0)/n:null)+" · kladná období "+
+      tested.filter(f=>f.avg>0).length+" ze "+tested.length+". "+warnings.join(" ");
+    $("monte").textContent=mc?"Náhodně skládáme pětidenní bloky denních výnosů účtu. Podíl ztrátových simulací "+
+      percent(mc.loss)+" · 5. percentil výnosu "+percent(mc.p05)+" · 95. percentil propadu "+percent(mc.dd95)+
+      ". Výsledky popisují pouze zadanou historii.":p.bankrupt?"Účet byl vyčerpán.":"Potřeba alespoň 60 dnů, z toho 10 s nenulovým výnosem.";
+  }
+  function drawCurve(curve,daily=false){
+    const canvas=$(daily?"account-chart":"equity-chart"),ctx=canvas.getContext("2d");
     if(!ctx)return;
     const w=Math.max(240,canvas.clientWidth||600);
     const h=Math.max(170,canvas.clientHeight||300);
@@ -392,11 +518,12 @@
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.clearRect(0,0,w,h);
     if(!curve||curve.length<2){
+      if(daily)return;
       $("chart-empty").hidden=false;
       $("chart-period").textContent="Nedostatek uzavřených obchodů";
       return;
     }
-    $("chart-empty").hidden=true;
+    if(!daily)$("chart-empty").hidden=true;
     const points=curve.slice(1);
     const values=curve.map(p=>p.value);
     let bottom=Math.min(100,...values),top=Math.max(100,...values);
@@ -426,7 +553,7 @@
     ctx.fillText(dt(points[0].t),L,h-5);
     const last=dt(points[points.length-1].t);
     ctx.fillText(last,Math.max(L,w-R-ctx.measureText(last).width),h-5);
-    $("chart-period").textContent=dt(points[0].t)+" — "+last;
+    if(!daily)$("chart-period").textContent=dt(points[0].t)+" — "+last;
   }
   function symbolRows(){
     const group=selectedGroup();if(!group)return [];
@@ -501,9 +628,6 @@
     $("trades-prev").disabled=pages.trades===0;
     $("trades-next").disabled=pages.trades>=pageCount-1;
   }
-  function allTrades(){
-    return groups.flatMap(g=>g.trades);
-  }
   function makeDownload(content,filename,type){
     const blob=new Blob(["\uFEFF",content],{type});
     const url=URL.createObjectURL(blob);
@@ -514,18 +638,18 @@
   function exportReport(){
     if(!completed)return toast("TXT lze exportovat až po dokončení backtestu.",true);
     const lines=[
-      "STOCKTOOL BACKTESTING ENGINE v0.1",
+      "STOCKTOOL BACKTESTING ENGINE v2.0",
       "Vytvoreno: "+new Date().toISOString(),
       "Zdroj: Darwinex MT5 D1, canonical BUY/SHORT/Market Pressure pravidla.",
       "Signal na CLOSE, vstup na dalsim D1 OPEN, vystup OPEN po N D1.",
       "Backtest zahrnuje pouze soucasne ulozene tickery, bez delistovanych akcii.",
       "Gross a NET zahrnuji ceny OPEN; NET modeluje komise, spread, slippage.",
       "SHORT: borrow fee, margin, shortability ani financovani nejsou modelovany.",
-      "DD: synteticka posloupnost vysledku, nikoliv realne portfolio.",
+      "Max DD v tabulce je synteticky. Denni DD uctu viz detail vybraneho scenare.",
       "Naklady bps: komise / strana "+costs.commission+"; cely spread "+costs.spread+
         "; slippage / strana "+costs.slippage,
       "Analyzovano: "+rows.length+" datasetu; nevalidni: "+issues.bad+
-        "; nekompletni historie/skupiny: "+issues.short+"; chyby cteni: "+issues.read,
+        "; starsi nez 10 dni: "+issues.stale+"; chyby cteni: "+issues.read,
       ""
     ];
     for(const g of groups){
@@ -535,12 +659,14 @@
         " | win rate: "+fmt(m.winrate,"%")+" | prumer NET: "+fmt(m.avg,"%")+
         " | median: "+fmt(m.median,"%")+" | PF: "+fmt(m.pf,"x")+
         " | max DD synteticke krivky: "+fmt(m.maxdd,"%"));
-      lines.push("Signalu: "+g.seen+" | bez dosud dostupneho vystupu: "+g.unclosed+
+      lines.push("Kratka historie: "+g.tooShort+" | Signalu: "+g.seen+" | bez dosud dostupneho vystupu: "+g.unclosed+
         " | prekryvajici se vstupy preskoceny: "+g.overlap);
       const symbols=[...new Set(g.trades.map(t=>t.symbol))].sort();
       lines.push("TICKERY PRO MT5: "+(symbols.length?symbols.join(","):"ZADNE"));
       lines.push("");
     }
+    lines.push("Parametry "+JSON.stringify(scanOptions),"Verze historie "+snapshot,
+      "Vybraný scénář a diagnostika", $("research").innerText);
     makeDownload(lines.join("\r\n")+"\r\n",
       "StockTool_Backtesting_"+new Date().toISOString().slice(0,10)+".txt",
       "text/plain;charset=utf-8");
@@ -549,19 +675,19 @@
   function exportCSV(){
     if(!completed)return toast("CSV lze exportovat až po dokončení backtestu.",true);
     const fields=["symbol","strategy","setup","horizon","side","signal_time",
-      "entry_time","exit_time","entry","exit","gross_pct","net_pct"];
+      "entry_time","exit_time","entry","exit","gross_pct","net_pct","panic_long_net_pct"];
     const quote=value=>{
       const s=String(value??"");
       return '"'+s.replace(/"/g,'""')+'"';
     };
     const lines=[fields.join(";")];
-    for(const t of allTrades()){
+    for(const g of groups)for(const t of g.trades){
       lines.push(fields.map(f=>quote(t[f])).join(";"));
     }
     makeDownload(lines.join("\r\n")+"\r\n",
       "StockTool_Backtesting_Trades_"+new Date().toISOString().slice(0,10)+".csv",
       "text/csv;charset=utf-8");
-    toast("CSV obsahuje "+fmt(allTrades().length)+" historických obchodů.");
+    toast("CSV obsahuje "+fmt(lines.length-1)+" historických obchodů.");
   }
   async function copyTickers(){
     if(!completed)return toast("Nejdřív dokonči backtest.",true);
@@ -578,10 +704,8 @@
       });
       if(!r.ok)throw Error("Odhlášení se na serveru nezdařilo.");
       showSignedIn(false);
-      rows=[];groups=[];completed=false;currentKey="";
-      $("export-report").disabled=true;$("export-csv").disabled=true;$("copy-tickers").disabled=true;
-      $("summary-body").replaceChildren();$("symbols-body").replaceChildren();$("trades-body").replaceChildren();
-      showGroup();setProgress(0,1);
+      clearResults();setProgress(0,1);
+      $("run-status").textContent="Odhlášeno.";
       status("Odhlášeno ze všech StockTool aplikací.");
       toast("Odhlášeno.");
     }catch(e){toast(e.message,true);}
@@ -603,12 +727,23 @@
     $("symbols-next").addEventListener("click",()=>{pages.symbols++;renderSymbols();});
     $("trades-prev").addEventListener("click",()=>{pages.trades=Math.max(0,pages.trades-1);renderTrades();});
     $("trades-next").addEventListener("click",()=>{pages.trades++;renderTrades();});
+    for(const input of document.querySelectorAll(".configuration input,.configuration select")){
+      input.addEventListener("input",()=>{
+        if(completed&&!running){
+          clearResults();setProgress(0,1);
+          $("run-status").textContent="Změna nastavení. Spusť nový test.";
+        }
+      });
+    }
+    $("daily-csv").addEventListener("click",exportDaily);
+    if("ResizeObserver" in window)new ResizeObserver(drawAccount).observe($("account-chart"));
+    else window.addEventListener("resize",drawAccount);
     $("export-report").addEventListener("click",exportReport);
     $("export-csv").addEventListener("click",exportCSV);
     $("copy-tickers").addEventListener("click",copyTickers);
     if("ResizeObserver" in window)
       new ResizeObserver(()=>drawCurve(selectedGroup()?.stats?.curve||[]))
-        .observe(document.querySelector(".equity-chart"));
+        .observe($("equity-chart"));
     else window.addEventListener("resize",()=>drawCurve(selectedGroup()?.stats?.curve||[]));
     restoreLogin();
   }

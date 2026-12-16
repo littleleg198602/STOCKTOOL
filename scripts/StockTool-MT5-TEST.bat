@@ -20,7 +20,7 @@ if errorlevel 1 goto failed
 echo.
 echo API je OK. Spoustim synchronizaci 10 akcii z MT5.
 echo MetaTrader 5 musi byt otevren a prihlasen.
-py -3 "%~dp0stocktool_mt5_sync.py" --once --universe stocks --max-symbols 10 --timeframe D1 --initial-bars 300
+py -3 "%~dp0stocktool_mt5_sync.py" --once --universe stocks --max-symbols 10 --timeframe D1 --initial-bars 300 --d1-bars 300
 if errorlevel 1 goto failed
 echo.
 echo Test dokoncen. Zkontroluj vysledek vyse.

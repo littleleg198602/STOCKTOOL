@@ -57,7 +57,7 @@ if errorlevel 1 goto failed_cleanup
 echo.
 echo KROK 2/2: Spoustim samostatny Market MT5 sync.
 echo Indexy, forex, kovy, komodity: H1 H4 D1 W1.
-echo Pri prvnim nacteni max 1800 dokoncenych svicek na interval.
+echo Pri prvnim nacteni az 2500 D1 a az 1800 svicek na ostatni intervaly.
 echo Ukonceni: Ctrl+C. Akciovy synchronizator muze bezet v jinem terminalu.
 py -3 "%WORK%\stocktool_mt5_market_sync.py" --terminal-path "%MARKET_MT5%" --loop --max-symbols 200 --timeframes H1,H4,D1,W1 --initial-bars 1800 --interval-minutes 30
 if errorlevel 1 goto failed_cleanup
