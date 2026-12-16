@@ -51,6 +51,11 @@ bt_assert($shortPaid['net_pct']<$short['net_pct'],'Costs worsen SHORT results to
 bt_assert($short['side']==='SHORT'&&$buy['side']==='LONG',
     'BUY and SHORT are different directions');
 
+$panic=bt_trade($prices,0,'SYNTH','PRESSURE_CONTINUATION','PANIC',2,$paid);
+bt_assert($panic['net_pct']===$shortPaid['net_pct'] && $panic['panic_long_net_pct']===$buyPaid['net_pct'],
+    'PANIC comparison reprices the identical opens with independent per-side costs');
+bt_assert(!array_key_exists('panic_long_net_pct', $shortPaid), 'Other setups have no PANIC alternate return');
+
 $fixture=bt_fixture();
 $bars=$fixture['bars'];
 $prepared=bt_prepare($fixture,time());

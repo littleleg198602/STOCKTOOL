@@ -136,6 +136,7 @@
       catch(e){status(e.message,true);return toast(e.message,true);}
     }
     cancelRequested=false;completed=false;rows=[];groups=[];currentKey="";
+    $("panic-comparison").hidden=true;
     issues={read:0,bad:0,short:0,stale:0};
     costs=scanOptions.costs;
     pages={symbols:0,trades:0};
@@ -285,6 +286,7 @@
     renderSummary();
     populateSelectors();
     if(markComplete){
+      renderPanicComparison();
       $("stat-symbols").textContent=fmt(rows.length);
       $("coverage-note").textContent="Vadná historie: "+issues.bad+" · krátká: "+issues.short;
     }else{
@@ -304,6 +306,28 @@
     tr.append(td);
     return td;
   }
+  function renderPanicComparison(){
+    const body = $("panic-body");
+    body.replaceChildren();
+    for(const group of groups.filter(g => g.strategy === "PRESSURE_CONTINUATION")){
+      const panic = group.trades.filter(t => t.setup === "PANIC");
+      const tr = document.createElement("tr");
+      setCell(tr, group.horizon + " D1");
+      setCell(tr, fmt(panic.length));
+      setCell(tr, fmt(new Set(panic.map(t => dt(t.entry_time))).size));
+      const shortStats = metric(panic);
+      const hasLongPrices = panic.every(t => Number.isFinite(t.panic_long_net_pct));
+      const longStats = hasLongPrices
+        ? metric(panic.map(t => ({...t, net_pct:t.panic_long_net_pct})))
+        : null;
+      for(const value of [shortStats.avg, longStats?.avg, longStats?.median]){
+        setCell(tr, fmt(value, "%"), colorFor(value));
+      }
+      body.append(tr);
+    }
+    $("panic-comparison").hidden = !body.children.length;
+  }
+
   function renderSummary(){
     const body=$("summary-body");body.replaceChildren();
     if(!groups.length){
@@ -549,7 +573,7 @@
   function exportCSV(){
     if(!completed)return toast("CSV lze exportovat až po dokončení backtestu.",true);
     const fields=["symbol","strategy","setup","horizon","side","signal_time",
-      "entry_time","exit_time","entry","exit","gross_pct","net_pct"];
+      "entry_time","exit_time","entry","exit","gross_pct","net_pct","panic_long_net_pct"];
     const quote=value=>{
       const s=String(value??"");
       return '"'+s.replace(/"/g,'""')+'"';
@@ -579,6 +603,7 @@
       if(!r.ok)throw Error("Odhlášení se na serveru nezdařilo.");
       showSignedIn(false);
       rows=[];groups=[];completed=false;currentKey="";
+      $("panic-comparison").hidden=true;
       $("export-report").disabled=true;$("export-csv").disabled=true;$("copy-tickers").disabled=true;
       $("summary-body").replaceChildren();$("symbols-body").replaceChildren();$("trades-body").replaceChildren();
       showGroup();setProgress(0,1);
