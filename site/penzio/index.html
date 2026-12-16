@@ -6,14 +6,14 @@
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
 <meta name="description" content="Spočítejte si budoucí měsíční příjem v důchodu a porovnejte různé varianty spoření v dnešních cenách.">
 <link rel="icon" href="logo.svg">
-<link rel="stylesheet" href="style.css">
-<script defer src="model.js"></script><script defer src="app.js"></script><script defer src="chart.js"></script><script defer src="report.js"></script>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="audit.css?v=2">
+<script defer src="model.js?v=2"></script><script defer src="app.js?v=2"></script><script defer src="audit-inputs.js?v=2"></script><script defer src="audit-model.js?v=2"></script><script defer src="audit-import.js?v=2"></script><script defer src="audit.js?v=2"></script><script defer src="audit-pdf.js?v=2"></script><script defer src="chart.js"></script><script defer src="report.js?v=2"></script>
 </head>
 <body>
 <header><div class="wrap top">
 <a class="brand" href="#kalkulacka"><img width="42" height="42" src="logo.svg" alt="">Penzio</a>
 <nav id="nav" aria-label="Hlavní navigace">
-<a href="#kalkulacka">Kalkulačka</a><a href="#scenare">Porovnání scénářů</a><a href="#metodika">Jak počítáme</a>
+<a href="#kalkulacka">Kalkulačka</a><a href="#audit">Penzijní audit</a><a href="#scenare">Porovnání scénářů</a><a href="#metodika">Jak počítáme</a>
 </nav>
 <button id="pdf" class="solid"><i data-i="Download"></i><span>Stáhnout PDF</span></button>
 <button class="plain mobile" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="nav"><i data-i="Menu"></i></button>
@@ -24,6 +24,7 @@
 <div><h1>Můj penzijní plán</h1><p id="subtitle">Upravte ukázkové údaje a zjistěte, jaký příjem můžete mít v důchodu.</p></div>
 <span class="secure"><i data-i="ShieldCheck"></i> Údaje zůstávají ve vašem prohlížeči</span>
 </div>
+<a class="audit-launch" href="#audit"><i data-i="FileText"></i><b>Penzijní audit</b><span>Rozpočet, spoření a pojištění podle Excelu</span><strong>Otevřít audit</strong></a>
 <div class="grid">
 <aside class="card inputs">
 <div class="row"><h2><i data-i="SlidersHorizontal"></i>Vaše údaje</h2><button class="plain reset" id="reset" title="Obnovit ukázkové hodnoty" aria-label="Obnovit ukázkové hodnoty"><i data-i="RotateCcw"></i></button></div>
@@ -52,6 +53,21 @@
 <article class="card advice"><span class="circle"><i data-i="Lightbulb"></i></span><div><h2 id="adviceTitle"></h2><p id="adviceText"></p></div><button class="outline" id="apply"></button></article>
 <div class="hint">Částky jsou orientační a v dnešních cenách. <a href="#metodika">Předpoklady výpočtu</a></div>
 </section>
+<section id="audit" hidden>
+<div class="intro"><div><h1>Penzijní audit</h1><p id="auditContext"></p></div>
+<div class="auditTools"><button class="outline" id="readAudit"><i data-i="FileText"></i>Načíst soubor</button>
+<input type="file" id="uploadAudit" accept=".xlsx,.json" hidden>
+<button class="outline" id="saveAudit" title="Uložit data pro další úpravy"><i data-i="Download"></i>Uložit data</button>
+<button class="plain" id="auditReset" aria-label="Obnovit ukázku auditu" title="Obnovit ukázku"><i data-i="RotateCcw"></i></button></div></div>
+<div class="auditNav" id="auditNav" role="group" aria-label="Části auditu"></div>
+<div id="auditIssue" role="alert" hidden></div>
+<div id="auditSummary"></div>
+<div class="auditGrid" id="auditWork" hidden>
+<div class="card auditForm" id="auditForm"></div>
+<aside class="card liveResults" id="auditLive"></aside>
+</div>
+<div class="auditBottom"><p><i data-i="ShieldCheck"></i> Excel se zpracuje v prohlížeči. Pro příští návštěvu uložte data jako JSON.</p><a href="#metodika">Návod a předpoklady</a></div>
+</section>
 <section id="scenare" hidden>
 <div class="intro"><div><h1>Porovnání scénářů</h1><p>Porovnejte svůj plán s jinou výší vkladu, výnosu nebo délkou čerpání.</p></div></div>
 <div class="card compare">
@@ -64,6 +80,7 @@
 <section id="metodika" hidden>
 <div class="intro"><div><h1>Jak počítáme</h1><p>Jak číst výsledky a které údaje mají na plán největší vliv.</p></div></div>
 <div class="card guide">
+<h2>Penzijní audit podle Excelu</h2><p>V části <a href="#audit">Penzijní audit</a> vyplňte vlastní hodnoty nebo zvolte Načíst soubor a otevřete vyplněný sešit Penzijni_audit.xlsx. Zachovejte pořadí řádků a názvy listů. Do vstupů ve sloupci B patří čísla bez vzorců. Pro nevyužitou položku zadejte 0. Audit má vlastní sadu vstupů. Souhrn lze přenést do rychlé kalkulačky.</p><p>Při každoroční aktualizaci načtěte uložený JSON, změňte rok i vstupy a uložte novou kopii. PDF slouží ke čtení. Oba soubory obsahují finanční údaje a nejsou šifrované.</p><p>Rozpočet odečítá pouze vlastní vklady. Rezerva se počítá samostatně jako násobek měsíčních výdajů. Při invaliditě model násobí měsíční schodek počtem měsíců do penze. U pozůstalých přičte k součtu schodků nesplacené dluhy. V obou případech odečte stávající pojistné krytí. Nepočítá se s výnosem z pojistného plnění.</p><p>V auditu se dodatečný vklad počítá z chybějícího kapitálu a zobrazuje se zaokrouhlený na nejbližší korunu jako v sešitu. Kalkulačka zobrazuje potřebný celkový vklad zaokrouhlený nahoru. Daňová úspora je součinem zadaného odpočtu a sazby. Nárok na příspěvky a odpočty se neověřuje.</p>
 <h2>Odhad státního důchodu</h2><p>Penzio používá částku, kterou zadáte. Osobní odhad a datum odchodu do důchodu najdete zdarma v <a href="https://eportal.cssz.gov.cz/sluzba-informativni-duchodova-aplikace" target="_blank" rel="noopener noreferrer">Informativní důchodové aplikaci ČSSZ (IDA)</a>. Po přihlášení si zkontrolujte také evidované doby pojištění. Při změně věku odchodu upravte odhad důchodu zvlášť. Model počítá s jeho výplatou od zvoleného věku, nárok neověřuje.</p>
 <h2>Spoření do důchodu</h2><p>Výpočet začíná dnešními úsporami. Každý měsíc se zůstatek zhodnotí a na konci měsíce přičteme vklad. Zadejte celkovou částku, která se skutečně připíše, včetně případných příspěvků státu a zaměstnavatele. Automaticky je nepřidáváme.</p>
 <h2>Dnešní ceny a výnosy</h2><p>Zadejte očekávaný roční výnos po odečtení vlivu inflace, poplatků a daní. Měsíční sazba je (1 + roční sazba) na jednu dvanáctinu minus jedna. Vklady, důchod i renta si v modelu udržují kupní sílu. Výnos se v každé fázi nemění. Skutečné výnosy mohou kolísat a pořadí zisků a ztrát má na výsledek vliv.</p>

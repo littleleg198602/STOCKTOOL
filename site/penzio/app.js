@@ -106,10 +106,12 @@ function compare(){
 }
 $('savePlan').onclick=()=>{if(saved.some(o=>Object.keys(d).every(k=>o.data[k]===d[k])))return toast('Tento plán už máte uložený. Upravte hodnoty v kalkulačce.');if(saved.length<2)saved.push({name:'Varianta '+(++serial),data:{...d}});compare();toast('Plán uložen pro toto porovnání.')};
 function route(){
- const page=['scenare','metodika'].includes(location.hash.slice(1))?location.hash.slice(1):'kalkulacka';
- for(const key of ['kalkulacka','scenare','metodika'])$(key).hidden=key!==page;
+ const page=['audit','scenare','metodika'].includes(location.hash.slice(1))?location.hash.slice(1):'kalkulacka';
+ for(const key of ['kalkulacka','audit','scenare','metodika'])$(key).hidden=key!==page;
  document.querySelectorAll('nav a').forEach(a=>{let on=a.hash==='#'+page;a.classList.toggle('active',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
  $('nav').classList.remove('show');$('menu').setAttribute('aria-expanded','false');
+ if(page==='audit')auditView.open();
+ $('pdf').querySelector('span').textContent=page==='audit'?'PDF auditu':'Stáhnout PDF';
  render();window.scrollTo(0,0)
 }
 $('menu').onclick=()=>{$('menu').setAttribute('aria-expanded',$('nav').classList.toggle('show'))};

@@ -64,6 +64,7 @@ function makeReport(canvas){
 $('pdf').onclick=async()=>{
  try{
   await document.fonts.ready;
+  if(!$('audit').hidden){auditView.pdf();return}
   const url=URL.createObjectURL(makeReport(document.createElement('canvas'))),link=document.createElement('a');
   link.href=url;link.download='Penzio-plan.pdf';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
  }catch(e){popup('Stažení PDF se nezdařilo','Zkuste tisk z prohlížeče.<br><button class="solid" id="print">Vytisknout</button>');$('print').onclick=()=>{$('dialog').close();window.print()}}

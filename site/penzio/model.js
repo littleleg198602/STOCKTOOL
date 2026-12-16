@@ -17,4 +17,4 @@ function calculate(d){
  }
  return {capital,rent,total:d.pension+rent,gap:d.target-d.pension-rent,needed,deposit,n,m,balance};
 }
-if(typeof module!=='undefined')module.exports={calculate,defaults};
+if(typeof module!=='undefined')module.exports={calculate,defaults,factor};
